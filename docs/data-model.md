@@ -1,125 +1,125 @@
-# Conceptual Data Model
+# 概念数据模型
 
-## 1. Core objects
+## 1. 核心对象
 
-The system distinguishes the material being searched, the job opportunity extracted from it, the organizations involved, and the evidence used to evaluate its claims.
+系统区分被搜索到的材料、从材料中提取出的岗位机会、参与其中的组织，以及用于评估岗位声明的证据。
 
-### Run
+### Run（运行）
 
-A complete search experiment for one job-seeker profile. A run contains multiple Direction iterations and all tasks, sources, candidates, and reports generated during that experiment.
+针对一份求职者画像开展的一次完整搜索实验。一个 Run 包含多个 Direction 迭代，以及该实验产生的全部任务、来源、候选和报告。
 
-### Strategy iteration
+### Strategy Iteration（策略迭代）
 
-One cycle of the Direction layer. It records the search dimensions selected, task budgets, expected results, and the metrics/reports used to make the decision.
+Direction 层的一轮工作周期。它记录本轮选择的搜索维度、任务预算、预期结果，以及作出决策时参考的指标和报告。
 
-### Task
+### Task（任务）
 
-A bounded unit of work assigned to a worker. Tasks belong to one of the three logical queues: Discovery, Verification, or Direction. A task stores its input, budget, state, lease, attempt count, and output references.
+分配给 Worker 的一个有明确边界的工作单元。任务属于三个逻辑队列之一：Discovery、Verification 或 Direction。任务记录输入、预算、状态、租约、尝试次数和输出引用。
 
-### Worker run
+### Worker Run（Worker 执行记录）
 
-One execution attempt of a task. It records the worker identity, start/end time, status, model/tool usage where available, and the compact report produced by that attempt.
+某个任务的一次执行尝试。它记录 Worker 身份、开始和结束时间、状态、可获取的模型或工具用量，以及该次尝试生成的精简报告。
 
-### Source document
+### Source Document（来源文档）
 
-A page, listing, social post, first-hand account, company page, or other retrieved material. It preserves where information came from, when it was published (if known), when it was captured, and the relevant content.
+页面、招聘信息、社交媒体帖子、一手经历、公司页面或其他检索材料。它保留信息来源、已知的发布时间、采集时间和相关内容。
 
-### Opportunity
+### Opportunity（岗位机会）
 
-A normalized job candidate extracted from one or more source documents. It contains the role, employer as observed, work location, pay description, work period, hours, accommodation, meals, fees, and other job conditions.
+从一个或多个来源文档中提取并规范化的岗位候选。它包含岗位、观察到的招聘主体、工作地点、薪酬描述、工作周期、工时、住宿、餐食、费用和其他工作条件。
 
-A source document and an opportunity are not the same object:
+来源文档与岗位机会不是同一个对象：
 
-- one post can describe multiple jobs;
-- one job can be reposted by multiple accounts or platforms;
-- several source documents can add different facts about the same opportunity.
+- 一篇帖子可能描述多个岗位；
+- 同一个岗位可能被多个账号或平台重复发布；
+- 多份来源文档可能分别补充同一个岗位的不同事实。
 
-Therefore, the relationship between opportunities and source documents is many-to-many.
+因此，岗位机会与来源文档之间是多对多关系。
 
-### Entity
+### Entity（主体）
 
-An organization or named party involved in an opportunity. Useful entity types include legal employer, recruiter, labor-dispatch provider, contractor, brand, and worksite operator.
+参与某个岗位机会的组织或具名参与方。常见主体类型包括用人单位、招聘方、劳务派遣机构、承包商、品牌方和工作场所运营方。
 
-### Alias
+### Alias（别名）
 
-A name as it appears in a source. Keep the observed name even after a possible canonical entity has been identified. An alias can remain unresolved until Verification has enough evidence to link it.
+某个名称在来源中实际出现时的写法。即使后来可能识别出其规范主体，也要保留原始观察名称。只有在 Verification 获得足够证据后，别名才可以关联到某个主体；在此之前可以保持未解析状态。
 
-### Claim
+### Claim（声明）
 
-A specific assertion about an opportunity or entity, such as “salary is 180 RMB/day”, “staff accommodation is provided”, or “the employing company is X”. Different values for the same claim type remain separate claims until reconciled.
+关于某个岗位机会或主体的一项具体说法，例如“日薪 180 元”“提供员工住宿”或“用人公司是 X”。同一声明类型出现不同取值时，在完成核对前应分别保留。
 
-### Evidence
+### Evidence（证据）
 
-A source-backed observation that supports, contradicts, or contextualizes a claim. Evidence links a claim to a source document and an excerpt or locator.
+有来源支持的观察记录，用于支持、反驳或补充说明某项声明。Evidence 将声明关联到来源文档，并保存相关摘录或定位信息。
 
-### Report
+### Report（报告）
 
-A compact output from a worker task. Discovery reports yield and candidate IDs; Verification reports claim-level findings and residuals; Direction reports the next search allocation.
+Worker 任务产生的精简输出。Discovery 报告搜索产出和岗位 ID；Verification 报告声明级发现和待解决问题；Direction 报告下一轮搜索资源分配。
 
-### Residual
+### Residual（待解决问题）
 
-An unresolved question that can drive another search or verification task. It links the subject, evidence gap, suggested next action, and priority.
+一个尚未解决、可以驱动下一次搜索或核验任务的问题。它关联相关主体、证据缺口、建议的下一步动作和优先级。
 
-## 2. Main relationships
+## 2. 主要关系
 
 ~~~mermaid
 erDiagram
-    RUN ||--o{ STRATEGY_ITERATION : contains
-    RUN ||--o{ TASK : contains
-    STRATEGY_ITERATION ||--o{ TASK : creates
-    TASK ||--o{ WORKER_RUN : attempts
-    TASK ||--o{ REPORT : produces
-    RUN ||--o{ SOURCE_DOCUMENT : captures
-    RUN ||--o{ OPPORTUNITY : discovers
-    OPPORTUNITY }o--o{ SOURCE_DOCUMENT : supported_by
-    ENTITY ||--o{ ENTITY_ALIAS : has
-    OPPORTUNITY }o--o| ENTITY : employer
-    OPPORTUNITY ||--o{ CLAIM : has
-    ENTITY ||--o{ CLAIM : has
-    CLAIM ||--o{ EVIDENCE : supported_by
-    SOURCE_DOCUMENT ||--o{ EVIDENCE : provides
-    REPORT ||--o{ RESIDUAL : identifies
+    RUN ||--o{ STRATEGY_ITERATION : 包含
+    RUN ||--o{ TASK : 包含
+    STRATEGY_ITERATION ||--o{ TASK : 创建
+    TASK ||--o{ WORKER_RUN : 尝试执行
+    TASK ||--o{ REPORT : 产生
+    RUN ||--o{ SOURCE_DOCUMENT : 采集
+    RUN ||--o{ OPPORTUNITY : 发现
+    OPPORTUNITY }o--o{ SOURCE_DOCUMENT : 证据来源
+    ENTITY ||--o{ ENTITY_ALIAS : 拥有别名
+    OPPORTUNITY }o--o| ENTITY : 用人主体
+    OPPORTUNITY ||--o{ CLAIM : 包含声明
+    ENTITY ||--o{ CLAIM : 包含声明
+    CLAIM ||--o{ EVIDENCE : 由证据支持
+    SOURCE_DOCUMENT ||--o{ EVIDENCE : 提供证据
+    REPORT ||--o{ RESIDUAL : 识别问题
 ~~~
 
-## 3. Deduplication and entity resolution
+## 3. 去重与主体解析
 
-Deduplication happens at two different levels.
+去重分为两个不同层级。
 
-**Exact deduplication during Discovery**
+**Discovery 阶段的精确去重**
 
-- platform + platform-native post/listing ID;
-- canonical URL;
-- content hash for identical captured content;
-- normalized exact employer name within the current run.
+- 平台 + 平台原生帖子或招聘信息 ID；
+- 规范化 URL；
+- 相同采集内容的内容哈希；
+- 当前 Run 内规范化后的完全一致的招聘主体名称。
 
-This is cheap and deterministic. It prevents the same result from consuming worker budget repeatedly.
+这类去重成本低且结果确定，可以避免同一个结果反复消耗 Worker 预算。
 
-**Fuzzy matching during Verification**
+**Verification 阶段的模糊匹配**
 
-Different spellings, abbreviations, subsidiaries, brands, agencies, and legal company names are not merged just because they look similar. Candidate matching is performed when an opportunity reaches Verification. The model compares names and supporting attributes, then records a link with its rationale or leaves the relationship unresolved.
+不同写法、缩写、子公司、品牌、代理机构和法定公司名称，不能仅因为看起来相似就合并。只有当岗位机会进入 Verification 后，才执行候选匹配。模型结合名称和支持性属性进行比较，并记录带有理由的关联；证据不足时则保持关系未解析。
 
-This keeps early Discovery fast and reserves expensive identity reasoning for candidates worth investigating.
+这样可以让前期 Discovery 保持快速，并把成本更高的主体身份推理留给值得调查的候选。
 
-## 4. Claim-level evidence
+## 4. 声明级证据
 
-Verification should not attach one global “verified” flag to an entire employer or job. Each material field is evaluated independently.
+Verification 不应给整个用人单位或岗位打一个全局的“已核验”标记。每个重要字段都应独立评估。
 
-For example, one opportunity may have:
+例如，同一个岗位机会可能具有以下状态：
 
-- employer identity: supported;
-- vacancy still open: unknown;
-- daily pay: advertised, not independently corroborated;
-- accommodation: contradicted by a recent first-hand account;
-- work hours: unknown.
+- 招聘主体身份：有证据支持；
+- 岗位是否仍在招：未知；
+- 日薪：仅见于招聘宣传，尚无独立来源印证；
+- 住宿：被近期一手经历反驳；
+- 工时：未知。
 
-A report summarizes these claims, but the database keeps the individual evidence links so that later workers can revisit or update one claim without losing the others.
+报告负责汇总这些声明，但数据库保留各自的证据关联，使后续 Worker 可以重新检查或更新某一项声明，而不会丢失其他声明的证据。
 
-## 5. What each layer reads and writes
+## 5. 各层读取和写入的数据
 
-| Layer | Reads | Writes |
+| 层级 | 读取 | 写入 |
 |---|---|---|
-| Discovery | profile snapshot, assigned search task, existing source IDs/hashes | source documents, opportunity candidates, source links, Discovery report |
-| Verification | candidate IDs, linked sources, selected entity candidates, verification task | entity links, claims, evidence, Verification report, residuals |
-| Direction | profile, iteration metrics, Discovery reports, Verification reports, residuals | next strategy iteration and new tasks |
+| Discovery | 画像快照、分配的搜索任务、已有来源 ID / 哈希 | 来源文档、岗位候选、来源关联、Discovery 报告 |
+| Verification | 候选 ID、关联来源、选中的主体候选、核验任务 | 主体关联、声明、证据、Verification 报告、Residual |
+| Direction | 画像、迭代指标、Discovery 报告、Verification 报告、Residual | 下一轮策略迭代和新任务 |
 
-The exact SQLite schema and task/report payloads are maintained in the implementation-facing [agent data model](../agent/data-model.md).
+具体 SQLite Schema 以及任务/报告载荷格式，维护在面向实现的[数据模型文档](../agent/data-model.md)中。
