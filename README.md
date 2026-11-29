@@ -34,17 +34,6 @@ Workers communicate through task records, source IDs, structured outputs, and sh
 
 See [Architecture](docs/architecture.md), [Worker Protocol](docs/worker-protocol.md), and [Data Model](docs/data-model.md).
 
-## Important design principles
-
-- **Do not confuse a listing with a fact.** “Accommodation provided” in an advert is a recruiter claim until independently confirmed.
-- **Keep provenance.** Every material assertion in a report should point to a source record and, where possible, an exact excerpt.
-- **Bound context.** Workers receive finite batches and token/tool budgets. Raw material stays in SQLite or files; summaries move between layers.
-- **Separate discovery from identity resolution.** Discovery records the names as written. Verification resolves aliases only when evidence supports the link.
-- **Unknown is a valid result.** Absence of complaints is not proof of safety; a missing field is not a negative finding.
-- **Optimize for qualified opportunities, not page counts.** More scraped pages do not automatically mean better search.
-- **Keep a human in the loop.** The system can research and recommend; the job seeker decides whether to contact, travel, sign, or accept.
-- **Do not bypass platform controls.** Respect platform terms, access limits, authentication boundaries, and privacy. Do not evade CAPTCHAs, rate limits, or account restrictions.
-
 ## Initial scope
 
 ### In scope
