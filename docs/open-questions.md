@@ -1,49 +1,49 @@
-# Architecture Questions
+# 架构待决问题
 
-This file tracks decisions that should be made from the first end-to-end run rather than guessed in advance.
+本文件记录应当通过首轮端到端运行来决定、而不是提前猜测的问题。
 
-## Runtime and worker execution
+## Runtime 与 Worker 执行
 
-- Which Codex worker/subagent mechanism is simplest for starting and supervising parallel workers?
-- Should the first runtime be one Python process with async workers, or multiple worker processes?
-- How should browser sessions be assigned to workers?
-- What concurrency can Playwright MCP and the target platforms sustain in practice?
-- What is the smallest useful worker lifecycle: start, claim task, execute, persist, report, finish?
+- 使用哪种 Codex Worker / 子 Agent 机制来启动和监督并行 Worker 最简单？
+- 第一版 Runtime 应该是带异步 Worker 的单个 Python 进程，还是多个 Worker 进程？
+- 应该如何为 Worker 分配浏览器会话？
+- Playwright MCP 和目标平台在实际使用中能够承受多大的并发量？
+- 最小且有用的 Worker 生命周期是什么：启动、领取任务、执行、持久化、报告、结束？
 
-## Task sizing
+## 任务规模
 
-- Is 20–30 pages per Discovery task the right initial batch size?
-- Which budget is the effective limit: page count, input tokens, browser calls, or elapsed time?
-- How many Verification candidates can one worker investigate without losing evidence quality?
-- Should Direction plan after every completed batch or after a fixed number of worker reports?
+- 每个 Discovery 任务处理 20–30 页是否合适？
+- 真正起限制作用的预算是什么：页面数、输入 Token、浏览器调用次数，还是耗时？
+- 一个 Worker 能调查多少个 Verification 候选，同时又不损失证据质量？
+- Direction 应该在每批任务完成后规划，还是每收到固定数量的 Worker 报告后规划？
 
-## Data model
+## 数据模型
 
-- Should opportunity extraction create one candidate per post or split multiple job mentions from one source?
-- What normalization is required for salary, pay basis, shifts, and accommodation?
-- When should exact employer-name deduplication occur?
-- Which signals justify a fuzzy entity match during Verification?
-- Should a claim be updated in place or retained as a time-stamped observation?
+- 从一篇帖子提取岗位时，是每篇帖子创建一个候选，还是将同一来源中提到的多个岗位拆开？
+- 薪资、计薪方式、班次和住宿需要做哪些规范化？
+- 应该在什么时候执行招聘主体名称的精确去重？
+- 哪些信号足以支持在 Verification 阶段进行模糊主体匹配？
+- 声明应该原地更新，还是保留带时间戳的观察记录？
 
-## Verification and reranking
+## 核验与重排序
 
-- Which fields should determine candidate rerank priority?
-- How should profile fit and information value be combined?
-- How many independent sources are useful for different claim types?
-- What is the smallest evidence packet Direction needs to make a search decision?
-- Which unresolved claims should create a new search task versus a direct human question?
+- 哪些字段应该决定候选重排序的优先级？
+- 如何组合画像匹配度和信息价值？
+- 不同类型的声明分别需要多少个独立来源才有参考价值？
+- Direction 作出搜索决策所需的最小证据包是什么？
+- 哪些未解决声明应该创建新的搜索任务，哪些应该直接转化为向求职者提出的问题？
 
-## Direction and feedback
+## Direction 与反馈
 
-- How much budget should be reserved for exploration of new cities, industries, and query terms?
-- Which yield metric best predicts a useful final shortlist?
-- Should task allocation remain model-decided or move to a simple scoring/bandit policy after the first run?
-- What is the right stop condition for a search direction?
+- 应为探索新城市、行业和查询词预留多少预算？
+- 哪个搜索产出指标最能预测最终候选清单是否有用？
+- 第一轮之后，任务分配应继续由模型决定，还是转向简单的评分/多臂老虎机策略？
+- 一个搜索方向在什么条件下应该停止？
 
-## Implementation order
+## 实现顺序
 
-1. SQLite schema and task claiming.
-2. One Discovery Worker using Playwright MCP and inline extraction.
-3. One Verification Worker with candidate triage and cross-source checks.
-4. One Direction Agent that reads reports and creates the next iteration.
-5. Bounded concurrency and batch scaling.
+1. SQLite Schema 和任务领取机制。
+2. 一个使用 Playwright MCP 并在同一 Worker 内提取信息的 Discovery Worker。
+3. 一个带候选初筛和跨来源核对能力的 Verification Worker。
+4. 一个读取报告并创建下一轮迭代的 Direction Agent。
+5. 有界并发和批次规模扩展。
