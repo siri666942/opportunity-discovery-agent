@@ -1,251 +1,251 @@
-# System Architecture
+# 系统架构
 
-## 1. System shape
+## 1. 系统形态
 
-The system is a three-layer hierarchical multi-agent workflow. Each layer has its own logical task queue and a pool of workers. All queues and shared results live in one SQLite database.
+系统采用三层分层多智能体工作流。每一层都有自己的逻辑任务队列和一组 Worker。所有队列及共享结果都存放在同一个 SQLite 数据库中。
 
 ~~~mermaid
 flowchart TB
-    U[Job-seeker profile] --> DQ
+    U[求职者画像] --> DQ
 
-    subgraph L3[Direction layer]
-      DQ[(Direction task queue)]
-      DW1[Direction Worker 1]
-      DW2[Direction Worker 2]
-      DWN[Direction Worker N]
+    subgraph L3[方向层]
+      DQ[(方向任务队列)]
+      DW1[方向 Worker 1]
+      DW2[方向 Worker 2]
+      DWN[方向 Worker N]
       DQ --> DW1
       DQ --> DW2
       DQ --> DWN
     end
 
-    subgraph L1[Discovery layer]
-      SQ[(Discovery task queue)]
-      SW1[Discovery Worker 1]
-      SW2[Discovery Worker 2]
-      SWN[Discovery Worker N]
+    subgraph L1[信息发现层]
+      SQ[(发现任务队列)]
+      SW1[发现 Worker 1]
+      SW2[发现 Worker 2]
+      SWN[发现 Worker N]
       SQ --> SW1
       SQ --> SW2
       SQ --> SWN
     end
 
-    subgraph L2[Verification layer]
-      VQ[(Verification task queue)]
-      VW1[Verification Worker 1]
-      VW2[Verification Worker 2]
-      VWN[Verification Worker N]
+    subgraph L2[信息核验层]
+      VQ[(核验任务队列)]
+      VW1[核验 Worker 1]
+      VW2[核验 Worker 2]
+      VWN[核验 Worker N]
       VQ --> VW1
       VQ --> VW2
       VQ --> VWN
     end
 
-    DB[(SQLite shared state)]
+    DB[(SQLite 共享状态)]
 
-    SW1 -->|source records and candidates| DB
-    SW2 -->|source records and candidates| DB
-    SWN -->|source records and candidates| DB
-    DB -->|candidate batches| VQ
-    VW1 -->|evidence and reports| DB
-    VW2 -->|evidence and reports| DB
-    VWN -->|evidence and reports| DB
-    DB -->|metrics, reports, residuals| DQ
-    DW1 -->|strategy report and next tasks| DB
-    DW2 -->|strategy report and next tasks| DB
-    DWN -->|strategy report and next tasks| DB
-    DB -->|new search tasks| SQ
+    SW1 -->|来源记录与岗位候选| DB
+    SW2 -->|来源记录与岗位候选| DB
+    SWN -->|来源记录与岗位候选| DB
+    DB -->|候选批次| VQ
+    VW1 -->|证据与报告| DB
+    VW2 -->|证据与报告| DB
+    VWN -->|证据与报告| DB
+    DB -->|指标、报告、待解决问题| DQ
+    DW1 -->|策略报告与下一轮任务| DB
+    DW2 -->|策略报告与下一轮任务| DB
+    DWN -->|策略报告与下一轮任务| DB
+    DB -->|新搜索任务| SQ
 ~~~
 
-The drawing separates three kinds of work:
+这张图区分了三类工作：
 
-- **Planning:** decide where and what to search.
-- **Discovery:** find and extract candidate information.
-- **Verification:** decide which candidates deserve deeper attention and test their claims against other sources.
+- **方向规划：** 决定搜索什么、去哪里搜索。
+- **信息发现：** 找到信息并提取岗位候选。
+- **信息核验：** 判断哪些候选值得深入调查，并通过其他来源核对其具体说法。
 
-The runtime is a thin execution coordinator. It claims tasks, starts workers, enforces concurrency and budgets, records outcomes, and retries failed tasks. It does not decide search strategy; that is the Direction layer's job.
+Runtime 是一个轻量执行协调器，负责领取任务、启动 Worker、执行并发与预算限制、记录结果以及重试失败任务。它不决定搜索策略；搜索策略由 Direction 层负责。
 
-## 2. The three layers
+## 2. 三个层级
 
-### L1 — Discovery
+### L1 — 信息发现（Discovery）
 
-Discovery turns search instructions into source records and candidate opportunities.
+Discovery 将搜索指令转化为来源记录和岗位候选。
 
-A Discovery Worker receives a bounded task containing a platform, query set, geographic or industry scope, profile snapshot, and processing budget. It then:
+Discovery Worker 接收一个有明确边界的任务，其中包含平台、查询词集合、地域或行业范围、求职者画像快照及处理预算。随后执行：
 
-1. searches the assigned platform;
-2. opens relevant results;
-3. reads the page or post;
-4. extracts job and employer fields;
-5. stores the source and extracted candidate in SQLite;
-6. returns source IDs, opportunity IDs, counts, and newly discovered search vocabulary.
+1. 搜索指定平台；
+2. 打开相关结果；
+3. 阅读页面或帖子；
+4. 提取岗位与招聘主体字段；
+5. 将来源和提取出的候选岗位写入 SQLite；
+6. 返回来源 ID、岗位 ID、数量统计以及新发现的搜索词汇。
 
-**Playwright MCP and extraction belong to the same Discovery Worker in the first implementation.** Playwright is the worker's browser tool, not another agent. The same context that navigates a result reads it and extracts its fields. This avoids passing page content through an unnecessary second agent.
+**第一版中，Playwright MCP 和信息提取由同一个 Discovery Worker 完成。** Playwright 是 Worker 使用的浏览器工具，不是另一个 Agent。Worker 在同一个上下文中完成页面导航、阅读和字段提取，无须再把页面内容传给第二个 Agent。
 
-The worker writes each processed item to SQLite as it goes. It does not accumulate hundreds of pages in its prompt and then pass the whole collection upward.
+Worker 应在处理过程中逐条写入 SQLite，而不是先在提示词上下文里累积数百个页面，再把整批内容向上游传递。
 
-Discovery performs inexpensive normalization and exact deduplication. It preserves employer names as observed. Fuzzy employer matching is deferred until a candidate is important enough to enter Verification.
+Discovery 负责低成本规范化和精确去重。它保留实际观察到的招聘主体名称。模糊的招聘主体名称匹配推迟到候选进入 Verification 后再做。
 
-### L2 — Verification
+### L2 — 信息核验（Verification）
 
-Verification turns candidate records into evidence-backed assessments.
+Verification 将岗位候选转化为有证据支持的评估结果。
 
-It has two internal stages:
+内部包含两个阶段：
 
-**A. Candidate triage / rerank**
+**A. 候选初筛与重排序（Candidate Triage / Rerank）**
 
-A higher-capability model reviews compact candidate summaries and ranks them using:
+更高能力的模型读取精简候选摘要，并根据以下因素排序：
 
-- match to the current job-seeker profile;
-- completeness of pay, hours, location, and accommodation information;
-- freshness and specificity of the listing;
-- whether the candidate adds a new employer, role, city, or source;
-- uncertainty or contradictions that make further investigation valuable.
+- 与当前求职者画像的匹配程度；
+- 薪资、工时、地点和住宿信息的完整程度；
+- 招聘信息的新鲜度和具体程度；
+- 候选是否带来了新的招聘主体、岗位、城市或来源；
+- 是否存在值得进一步调查的不确定性或矛盾。
 
-Only candidates with sufficient relevance or information value enter deeper verification. This is also where ambiguous employer names can be compared and tentatively linked.
+只有相关性或信息价值足够高的候选才进入深度核验。在这一阶段，也可以比较存在歧义的招聘主体名称，并建立暂定关联。
 
-**B. Cross-source investigation**
+**B. 跨来源调查（Cross-source Investigation）**
 
-Verification Workers receive small batches of selected opportunity and entity IDs. They search for independent material about the employer and the specific job, compare claims across sources, and store evidence at claim level.
+Verification Worker 接收少量已选中的岗位 ID 和主体 ID。它们搜索招聘主体及具体岗位的独立材料，比较不同来源的说法，并在具体声明层级保存证据。
 
-Typical claim groups include employer identity, current vacancy, actual role, worksite, compensation, hours, accommodation, meals, deductions, contract, and recruitment channel.
+典型的声明类别包括：招聘主体身份、岗位是否仍在招、实际工作内容、工作地点、薪酬、工时、住宿、餐食、扣款、合同以及招聘渠道。
 
-The output is not a single unexplained score. It is a structured report showing which claims are supported, only advertised, contradicted, or still unknown, with evidence references and unresolved questions.
+最终输出不是一个缺乏解释的总分，而是一份结构化报告，展示每项声明分别属于有证据支持、仅见于招聘宣传、存在反证还是仍然未知，并附上证据引用和未解决问题。
 
-### L3 — Direction
+### L3 — 方向规划（Direction）
 
-Direction controls the search process.
+Direction 负责控制整个搜索过程。
 
-It receives:
+它接收：
 
-- Discovery yield reports;
-- aggregate counts and rankings from SQLite;
-- Verification reports;
-- unresolved questions and evidence gaps;
-- the current job-seeker profile;
-- the previous search plan and its outcomes.
+- Discovery 产出的信息发现报告；
+- SQLite 中的汇总数量和排名；
+- Verification 报告；
+- 尚未解决的问题和证据缺口；
+- 当前求职者画像；
+- 上一轮搜索计划及其结果。
 
-It decides:
+它决定：
 
-- which cities and regions to search;
-- which industries and roles to expand or reduce;
-- which platforms and query families to use;
-- which newly discovered terms should become queries;
-- which unresolved questions deserve targeted follow-up;
-- how many tasks and how much budget to allocate to each direction.
+- 搜索哪些城市和地区；
+- 扩大或缩小哪些行业与岗位；
+- 使用哪些平台和查询词组合；
+- 哪些新发现的词应该成为搜索词；
+- 哪些未解决问题值得定向跟进；
+- 每个搜索方向分配多少任务和预算。
 
-Direction does not read all raw posts by default. It reasons over reports, aggregates, IDs, and short evidence excerpts, then fetches individual records only when a decision requires them.
+Direction 默认不读取所有原始帖子。它主要根据报告、聚合指标、ID 和简短证据摘录进行判断，只有在决策确实需要时才读取单条记录。
 
-## 3. Queues, workers, and runtime
+## 3. 队列、Worker 与运行时
 
-There are three logical queues:
+系统有三个逻辑队列：
 
-| Queue | Task examples | Worker output |
+| 队列 | 任务示例 | Worker 输出 |
 |---|---|---|
-| Discovery | platform + query + region + page budget | source IDs, opportunity IDs, yield report |
-| Verification | candidate IDs + investigation checklist | rerank, entity links, claim evidence, residuals |
-| Direction | latest metrics + reports + residuals | next iteration plan and new tasks |
+| Discovery | 平台 + 查询词 + 地区 + 页面预算 | 来源 ID、岗位 ID、发现产出报告 |
+| Verification | 候选 ID + 调查清单 | 重排序、主体关联、声明证据、待解决问题 |
+| Direction | 最新指标 + 报告 + 待解决问题 | 下一轮迭代计划与新任务 |
 
-They can be implemented as one SQLite tasks table with a layer/type field. The queues are logical partitions, not three separate infrastructure products.
+三个逻辑队列可以通过一张带有层级和类型字段的 SQLite tasks 表实现，不需要建设三套独立的基础设施。
 
-The runtime coordinator is deliberately simple:
+Runtime Coordinator 刻意保持简单：
 
-1. find an eligible queued task;
-2. claim it atomically and assign a lease;
-3. lease the required browser session when the task needs Playwright;
-4. start a worker with the task payload;
-5. let the worker persist records and report its result;
-6. mark the task complete, failed, or retryable;
-7. release the browser session and start another task when a worker slot is available.
+1. 找到符合条件的待执行任务；
+2. 以原子方式领取任务并分配租约；
+3. 如果任务需要 Playwright，则为其租用所需的浏览器会话；
+4. 使用任务载荷启动 Worker；
+5. 由 Worker 持久化记录并提交执行结果；
+6. 将任务标记为完成、失败或可重试；
+7. 释放浏览器会话，并在有空闲 Worker 槽位时启动下一个任务。
 
-A worker lease allows a task to be recovered if a process exits unexpectedly. Model and browser calls happen outside database transactions; transactions are kept short. SQLite has one active writer at a time, so worker writes should be small, transactional, and retryable. A dedicated serialized writer can be added if measured write contention warrants it.
+Worker 租约允许进程意外退出后恢复任务。模型调用和浏览器调用都在数据库事务之外执行；数据库事务应尽量短。SQLite 同一时刻只有一个活动写入者，因此 Worker 的写入应当小而短、具备事务性并且可重试。如果实际测量发现写入竞争明显，再增加专用串行写入器。
 
-The first implementation can use a single Python runtime with bounded async workers. The worker runtime can be changed later without changing the task and report contracts.
+第一版可以使用单个 Python Runtime 和有并发上限的异步 Worker。后续可以更换 Worker 运行机制，而不改变任务和报告协议。
 
-## 4. Worker granularity and context control
+## 4. Worker 粒度与上下文控制
 
-The run may process around 1,000 pages, but no worker should receive all 1,000 pages.
+一次运行可能处理约 1,000 个页面，但任何一个 Worker 都不应该一次性接收全部 1,000 个页面。
 
-Initial working batch sizes:
+初始批次大小：
 
-- Discovery: around 20–30 posts or listings per task.
-- Verification: around 1–3 employer entities or a small candidate batch per task.
-- Direction: one planning task per iteration, based on aggregates and reports.
+- Discovery：每个任务约 20–30 篇帖子或招聘信息。
+- Verification：每个任务约 1–3 个招聘主体，或一小批岗位候选。
+- Direction：每轮迭代执行一个规划任务。
 
-These are starting values. The actual limit should consider both item count and token volume. Each task should carry explicit limits such as maximum items, input tokens, output tokens, browser calls, and elapsed time.
+这些数值只是起点。实际限制需要同时考虑条目数量和 Token 体量。每个任务都应明确携带最大条目数、输入 Token、输出 Token、浏览器调用次数和耗时等限制。
 
-For example, 1,000 pages at 20–30 pages per Discovery task becomes roughly 34–50 independent tasks. The queue distributes them across the available worker pool. Each worker persists records incrementally and returns compact references rather than raw page dumps.
+例如，1,000 个页面按每个 Discovery 任务 20–30 页拆分，大约形成 34–50 个独立任务。队列将这些任务分发给可用 Worker。每个 Worker 增量持久化记录，并返回精简引用，而不是原始页面的大段文本。
 
-## 5. Shared state and information flow
+## 5. 共享状态与信息流
 
-SQLite is the shared source of truth. The database stores:
+SQLite 是共享事实来源。数据库存储：
 
-- run profiles and strategy iterations;
-- tasks and worker attempts;
-- source documents;
-- normalized opportunity records;
-- employer/recruiter entities and observed aliases;
-- claims and supporting or contradicting evidence;
-- worker reports;
-- residuals generated by Verification.
+- 运行画像和策略迭代；
+- 任务与 Worker 执行记录；
+- 来源文档；
+- 规范化后的岗位记录；
+- 招聘主体、招聘代理及观察到的别名；
+- 声明及其支持或反驳证据；
+- Worker 报告；
+- Verification 产生的待解决问题。
 
-The key information path is:
+核心信息流：
 
-1. Discovery writes a source document.
-2. Discovery extracts one or more opportunity candidates from that source.
-3. The candidate is linked to its source by ID.
-4. Verification selects candidates and gathers additional source documents.
-5. Verification creates claim records and links evidence to those claims.
-6. Verification writes a report and any residuals.
-7. Direction reads aggregate metrics and reports to plan the next iteration.
+1. Discovery 写入一份来源文档。
+2. Discovery 从该来源提取一个或多个岗位候选。
+3. 通过 ID 将候选与来源关联。
+4. Verification 选择候选并收集额外来源文档。
+5. Verification 创建声明记录，并将证据关联到相应声明。
+6. Verification 写入报告和待解决问题。
+7. Direction 读取聚合指标和报告，规划下一轮迭代。
 
-Raw documents remain in the database or artifact store. Agents pass IDs and compact summaries between tasks.
+原始文档保存在数据库或制品存储中。Agent 之间传递 ID 和精简摘要。
 
-## 6. Feedback loop and residuals
+## 6. 反馈回路与待解决问题
 
-The feedback loop is the defining behavior of the system:
+反馈回路是系统的核心行为：
 
-1. Direction proposes a search space and allocates tasks.
-2. Discovery measures what each direction produces.
-3. Verification measures which candidates survive reranking and which claims can be corroborated.
-4. Verification turns unresolved questions into residuals.
-5. Direction uses yield and residuals to alter the next search plan.
+1. Direction 提出搜索空间并分配任务。
+2. Discovery 衡量各个搜索方向的产出。
+3. Verification 衡量哪些候选通过重排序，以及哪些声明能够得到交叉印证。
+4. Verification 将尚未解决的问题转化为待解决项（Residual）。
+5. Direction 根据搜索产出和 Residual 调整下一轮搜索计划。
 
-A residual is a small, actionable evidence-gap document, not a copy of the source material. It contains a subject ID, unresolved question, why it matters, suggested query or investigation, and priority.
+Residual 是一份简短、可执行的证据缺口记录，而不是来源材料的副本。它包含主体 ID、未解决的问题、问题的重要性、建议查询或调查动作以及优先级。
 
-Examples:
+例如：
 
-- An advert says accommodation is provided, but its location and room arrangement are unknown.
-- Two employer names may refer to the same operator, but the relationship has not been established.
-- A listing gives a daily amount but does not explain the pay calculation or deductions.
-- A first-hand post mentions a recruitment fee, but the employer identity is still unclear.
+- 招聘广告称提供住宿，但住宿地点和房间安排未知。
+- 两个招聘主体名称可能指向同一个运营方，但尚未建立关联。
+- 招聘信息给出日薪，却没有解释工资计算方式或扣款。
+- 一篇一手帖子提到了招聘费用，但招聘主体身份仍不明确。
 
-This is the project's practical form of “backpropagation”: lower layers return measured yield and unresolved evidence gaps; the Direction layer changes the next search tasks.
+这就是项目中的实际“反向传播”：下层返回测量到的搜索产出和未解决的证据缺口；Direction 层据此修改下一轮搜索任务。
 
-## 7. Browser and model boundary
+## 7. 浏览器与模型的边界
 
-In the first version:
+第一版中：
 
-- the Discovery Worker is the agent;
-- Playwright MCP is its browser tool;
-- extraction is performed by that same worker after each page is opened;
-- SQLite is where extracted records are persisted;
-- the worker report contains IDs and aggregate results.
+- Discovery Worker 本身就是 Agent；
+- Playwright MCP 是它使用的浏览器工具；
+- 页面打开后，由同一个 Worker 完成信息提取；
+- SQLite 负责持久化提取结果；
+- Worker 报告只包含 ID 和汇总结果。
 
-There is no separate browser agent and no separate extraction agent in the initial design. Each active Discovery Worker uses an assigned Playwright browser context/session. The coordinator owns session allocation and prevents two workers from accidentally sharing one mutable browser context. If multiple logged-in sessions are available, they can be leased to parallel workers as a runtime resource.
+初始设计中没有独立的浏览器 Agent，也没有独立的信息提取 Agent。每个活动中的 Discovery Worker 使用分配给自己的 Playwright 浏览器上下文或会话。Coordinator 负责会话分配，避免两个 Worker 意外共享同一个可变浏览器上下文。如果存在多个已登录会话，可以将其作为运行时资源租给并行 Worker。
 
-If browser navigation later becomes stable and repetitive, browser execution can be moved into deterministic Playwright code while keeping the same Discovery task and output contract. That is an implementation substitution, not a change to the three-layer architecture.
+如果后续浏览器导航变得稳定且高度重复，可以将浏览器操作迁移为确定性的 Playwright 代码，同时保持 Discovery 任务和输出协议不变。这只是实现方式的替换，不改变三层架构。
 
-## 8. Current architecture decisions
+## 8. 当前架构决策
 
-| Concern | Decision |
+| 事项 | 决策 |
 |---|---|
-| Agent layers | Discovery, Verification, Direction |
-| Worker topology | Multiple bounded workers per layer |
-| Task queues | Three logical queues represented in SQLite |
-| Runtime | Thin coordinator for claiming, dispatch, leases, and retries |
-| Browser | Playwright MCP used directly by Discovery Workers |
-| Extraction | Same Discovery Worker as browser navigation |
-| Exact deduplication | Discovery + SQLite |
-| Fuzzy entity resolution | Verification, after candidate triage |
-| Candidate reranking | First stage inside Verification |
-| Shared context | IDs, structured outputs, reports, and residual documents |
-| Feedback | Verification and Discovery reports update Direction's next plan |
-| Initial storage | One SQLite database in WAL mode |
+| Agent 层级 | Discovery、Verification、Direction |
+| Worker 拓扑 | 每层多个有明确任务边界的 Worker |
+| 任务队列 | SQLite 中的三个逻辑队列 |
+| Runtime | 轻量协调器，负责领取、分发、租约和重试 |
+| 浏览器 | Discovery Worker 直接使用 Playwright MCP |
+| 信息提取 | 与浏览器导航由同一个 Discovery Worker 完成 |
+| 精确去重 | Discovery + SQLite |
+| 模糊主体解析 | 候选初筛后在 Verification 中执行 |
+| 候选重排序 | Verification 内部的第一阶段 |
+| 共享上下文 | ID、结构化输出、报告和 Residual 文档 |
+| 反馈 | Discovery 和 Verification 报告更新 Direction 的下一轮计划 |
+| 初始存储 | 一个启用 WAL 模式的 SQLite 数据库 |
