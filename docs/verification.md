@@ -1,96 +1,96 @@
-# Verification Model
+# 信息核验模型
 
-## 1. Purpose
+## 1. 目的
 
-Verification turns a pool of extracted job candidates into a smaller set of opportunities with evidence about the employer and the actual working conditions.
+Verification 将一批已提取的岗位候选转化为更小的一组机会，并为招聘主体和实际工作条件提供证据。
 
-It begins with candidate reranking, then investigates the candidates with the highest combination of profile fit, information value, and unresolved uncertainty.
+它先对候选进行重排序，再调查那些在画像匹配度、信息价值和未解决不确定性方面综合优先级最高的候选。
 
-## 2. Candidate triage and reranking
+## 2. 候选初筛与重排序
 
-The first Verification pass works on compact records rather than opening every source again.
+Verification 的第一轮处理精简记录，而不是重新打开每一个来源。
 
-Candidate priority should consider:
+候选优先级应考虑：
 
-- fit with the job-seeker profile;
-- whether accommodation and location are sufficiently specified;
-- compensation information and working-hour clarity;
-- listing freshness;
-- whether the candidate represents a new employer, region, role, or industry;
-- whether further research could resolve an important uncertainty.
+- 与求职者画像的匹配程度；
+- 住宿和地点信息是否足够明确；
+- 薪酬信息及工时说明是否清晰；
+- 招聘信息的新鲜度；
+- 候选是否代表新的招聘主体、地区、岗位或行业；
+- 进一步调查是否有可能解决重要的不确定性。
 
-The rerank stage is where a stronger model can compare ambiguous descriptions and employer names. Candidates that do not enter the verification batch do not need expensive identity resolution.
+重排序阶段可以使用更强的模型比较含糊的岗位描述和招聘主体名称。没有进入核验批次的候选，不需要进行高成本的主体身份解析。
 
-## 3. Entity resolution
+## 3. 主体解析
 
-The same organization may appear under a brand, branch name, recruiter name, dispatch agency, contractor, or legal company name.
+同一个组织可能以品牌、分支机构名称、招聘方名称、派遣机构、承包商或法定公司名称出现。
 
-Verification compares candidate names using source context and supporting attributes. Possible links are recorded with their evidence and rationale. When the relationship is not clear, the records remain separate.
+Verification 根据来源上下文和支持性属性比较候选名称。可能存在的关联会连同证据和理由一起记录；关系不明确时，记录保持分离。
 
-The objective is to establish the roles of the parties involved:
+目标是确认参与各方分别承担什么角色：
 
-- who published the listing;
-- who conducts recruitment;
-- who signs the agreement;
-- who pays wages;
-- who operates the worksite;
-- which organization provides accommodation.
+- 谁发布了招聘信息；
+- 谁负责招聘；
+- 谁签署协议；
+- 谁支付工资；
+- 谁运营实际工作地点；
+- 哪个组织提供住宿。
 
-## 4. Claim-level investigation
+## 4. 声明级调查
 
-Each opportunity is decomposed into claims that can be checked independently.
+每个岗位机会都拆解为可以独立核验的声明。
 
-| Claim | Evidence to seek |
+| 声明 | 应寻找的证据 |
 |---|---|
-| Employer identity | legal entity name, registration details, official channels, contract entity |
-| Vacancy | current recruitment notice, current recruiter response, current worksite |
-| Role and duties | detailed job description, worker accounts, employer confirmation |
-| Compensation | amount, pay basis, gross/net, deductions, settlement date |
-| Working time | shift length, break, rest day, overtime |
-| Accommodation | whether provided, address, cost, room occupancy, utilities, commute |
-| Meals | included meals, shift coverage, deductions |
-| Recruitment conditions | deposits, training charges, uniforms, medical checks, insurance |
-| Contract | signing party, term, wage settlement, termination conditions |
+| 用人单位身份 | 法定主体名称、登记信息、官方渠道、合同签约主体 |
+| 岗位是否仍在招 | 当前招聘通知、招聘方近期回复、当前工作地点 |
+| 岗位与职责 | 详细岗位说明、员工经历、雇主确认 |
+| 薪酬 | 金额、计薪方式、税前/税后、扣款、结算日期 |
+| 工作时间 | 班次时长、休息时间、休息日、加班 |
+| 住宿 | 是否提供、地址、费用、房间人数、水电、通勤 |
+| 餐食 | 是否包含餐食、覆盖哪些班次、是否扣费 |
+| 招聘条件 | 押金、培训费、制服、体检、保险 |
+| 合同 | 签约方、期限、工资结算、离职条件 |
 
-A claim may be supported by one source and contradicted by another. Both observations remain attached to the claim.
+同一项声明可能被一个来源支持、被另一个来源反驳。两种观察都应保留并关联到该声明。
 
-## 5. Evidence model
+## 5. 证据模型
 
-Every evidence record points to:
+每条证据记录都指向：
 
-- the claim it relates to;
-- the source document;
-- the relevant excerpt or page locator;
-- publication and capture time where available;
-- whether it is independent of other evidence;
-- its stance: supports, contradicts, or contextualizes.
+- 关联的声明；
+- 来源文档；
+- 相关摘录或页面定位信息；
+- 可获取的发布时间和采集时间；
+- 是否独立于其他证据；
+- 证据立场：支持、反驳或提供背景信息。
 
-Reposted copies of one original source count as one evidence origin. A company registration record supports the existence and identity of an entity; it does not establish the quality of a specific job.
+同一原始来源的转载副本只算作一个证据来源。企业登记记录可以支持某个主体确实存在及其身份信息，但不能证明某个具体岗位的质量。
 
-## 6. Verification output
+## 6. Verification 输出
 
-A Verification report contains:
+一份 Verification 报告包含：
 
-1. candidate and entity IDs;
-2. rerank result and reason for investigation;
-3. entity relationships and unresolved aliases;
-4. claim-by-claim findings;
-5. source IDs and supporting excerpts;
-6. contradictions and confidence limits;
-7. residuals that should guide the next search.
+1. 候选 ID 和主体 ID；
+2. 重排序结果及调查理由；
+3. 主体关系和未解析别名；
+4. 逐项声明的调查结果；
+5. 来源 ID 和支持性摘录；
+6. 矛盾信息及置信度边界；
+7. 应指导下一轮搜索的 Residual。
 
-The report is concise. Detailed source material remains in SQLite and is retrieved by ID when needed.
+报告保持精简。详细来源材料留在 SQLite 中，需要时通过 ID 读取。
 
-## 7. Residual generation
+## 7. Residual 生成
 
-A residual represents one actionable gap. It should include:
+一个 Residual 代表一个可执行的证据缺口。它应包含：
 
-- subject type and ID;
-- claim type;
-- unresolved question;
-- source IDs already checked;
-- why the gap matters;
-- suggested query or next investigation;
-- priority.
+- 主体类型和 ID；
+- 声明类型；
+- 尚未解决的问题；
+- 已经检查过的来源 ID；
+- 该缺口的重要性；
+- 建议的查询或下一步调查；
+- 优先级。
 
-Direction uses residuals to decide whether to create a targeted Discovery task, another Verification task, or a question for the job seeker to ask directly.
+Direction 使用 Residual 决定创建定向 Discovery 任务、另一个 Verification 任务，还是整理成求职者可以直接询问的问题。
