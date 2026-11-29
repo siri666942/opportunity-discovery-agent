@@ -1,110 +1,110 @@
-# First Field Experiment
+# 首轮实地实验计划
 
-## 1. Objective
+## 1. 实验目标
 
-Test whether the three-layer workflow can discover a broader and more reliable set of suitable winter-break jobs than a narrow, manual, single-platform search.
+测试三层工作流能否比范围狭窄、手动执行、仅使用单一平台的搜索方式，发现范围更广且可靠性更高的寒假岗位。
 
-The real outcome is a useful shortlist that leads to valid employer conversations and a suitable job—not simply a large collection of posts.
+真正的结果是一份有用的候选清单，并由此产生有效的雇主沟通和合适的工作，而不是单纯收集大量帖子。
 
-## 2. Job-seeker profile
+## 2. 求职者画像
 
-Current working profile:
+当前使用的画像：
 
-- university student;
-- winter-break full-time work;
-- no specialist skills assumed;
-- Mandarin and communication skills are strengths;
-- accommodation required;
-- Beijing, Tianjin, and surrounding cities are natural starting regions;
-- more distant cities are eligible when compensation or the overall package makes relocation worthwhile;
-- no fixed daily-income threshold: compare pay with working hours, accommodation, meals, deductions, and travel cost.
+- 大学生；
+- 寒假期间全职工作；
+- 不预设具备专业技能；
+- 普通话和沟通能力是优势；
+- 必须提供住宿；
+- 北京、天津及周边城市是自然的起始搜索区域；
+- 如果薪酬或整体工作条件足以覆盖异地成本，也可以考虑更远的城市；
+- 不设固定日收入门槛：综合比较薪酬、工时、住宿、餐食、扣款和交通成本。
 
-## 3. Initial search hypotheses
+## 3. 初始搜索假设
 
-- hotels, resorts, and guesthouses;
-- ski resorts and winter tourism;
-- hot springs and holiday resorts;
-- scenic areas and theme parks;
-- restaurants and chain catering;
-- retail and seasonal promotion;
-- logistics, warehousing, and sorting;
-- factories and short-term production roles;
-- event operations and temporary reception.
+- 酒店、度假村和民宿；
+- 滑雪场与冬季旅游；
+- 温泉和度假景区；
+- 景区和主题乐园；
+- 餐厅及连锁餐饮；
+- 零售和季节性促销；
+- 物流、仓储和分拣；
+- 工厂和短期生产岗位；
+- 活动运营和临时接待。
 
-These are starting hypotheses. Direction should change their priority as search and verification results accumulate.
+这些只是初始假设。Direction 应根据搜索和核验结果动态调整它们的优先级。
 
-## 4. First run workflow
+## 4. 首轮运行流程
 
-1. **Create run:** store the current profile and search period.
-2. **Seed tasks:** Direction creates bounded tasks across platforms, regions, industries, and query families.
-3. **Discover:** multiple Discovery Workers use Playwright MCP, search and open results, extract each page, and persist it to SQLite.
-4. **Deduplicate:** exact source and employer-name deduplication reduces repeated work.
-5. **Rerank:** Verification's triage stage selects candidates by profile fit, information value, freshness, and investigation priority.
-6. **Verify:** workers investigate small candidate batches and cross-check employer identity and job-condition claims.
-7. **Report:** Verification stores evidence, reports, and residuals.
-8. **Adjust:** Direction uses yield and residuals to create the next iteration.
-9. **Shortlist:** produce a concise set of opportunities with original links, pay, hours, accommodation, employer identity, evidence, and unresolved questions.
+1. **创建 Run：** 保存当前求职者画像和搜索周期。
+2. **生成初始任务：** Direction 创建覆盖不同平台、地区、行业和查询词类别的有界任务。
+3. **发现信息：** 多个 Discovery Worker 使用 Playwright MCP 搜索并打开结果，逐页提取信息并写入 SQLite。
+4. **去重：** 对来源和招聘主体名称执行精确去重，减少重复工作。
+5. **重排序：** Verification 的初筛阶段根据画像匹配度、信息价值、新鲜度和调查优先级筛选候选。
+6. **核验：** Worker 分批调查候选，并交叉核对招聘主体身份和岗位条件声明。
+7. **报告：** Verification 保存证据、报告和 Residual。
+8. **调整：** Direction 根据搜索产出和 Residual 创建下一轮迭代。
+9. **生成候选清单：** 输出简洁的岗位集合，包含原始链接、薪酬、工时、住宿、招聘主体身份、证据和未解决问题。
 
-## 5. Initial scale
+## 5. 首轮规模
 
-A useful first scale target is up to around 1,000 source pages across the whole run.
+首轮实验的一个有用规模目标是处理全程约 1,000 个来源页面。
 
-The work is divided into bounded tasks rather than loaded into one context:
+工作应拆分为有明确边界的任务，而不是全部装进一个上下文：
 
-- Discovery: start around 20–30 pages per task.
-- Verification: start around 1–3 employer entities or a small candidate batch per task.
-- Direction: one planning task per iteration.
+- Discovery：每个任务先处理约 20–30 页。
+- Verification：每个任务先处理约 1–3 个招聘主体，或一小批岗位候选。
+- Direction：每轮迭代执行一个规划任务。
 
-At 20–30 pages per Discovery task, 1,000 pages becomes roughly 34–50 tasks. The number of concurrently active workers is a runtime setting and can be increased after observing browser stability, model latency, and database write behavior.
+按每个 Discovery 任务 20–30 页计算，1,000 页约对应 34–50 个任务。并发 Worker 数量由 Runtime 配置；观察浏览器稳定性、模型延迟和数据库写入表现后，再逐步提高。
 
-If an early batch already yields enough strong candidates, allocate more effort to Verification rather than continuing to collect pages for the sake of reaching a count.
+如果早期批次已经产生足够多的优质候选，就应把更多资源分配给 Verification，而不是为了达到页面数量目标继续收集。
 
-## 6. Evaluation
+## 6. 评估方式
 
-### Discovery
+### Discovery 评估
 
-- queries and platforms attempted;
-- pages captured and unique source count;
-- duplicate rate;
-- opportunity candidates extracted;
-- profile-fit candidates;
-- yield by platform, region, industry, role, and query family;
-- worker time, browser calls, and model tokens where available.
+- 尝试过的查询词和平台；
+- 采集页面数和唯一来源数；
+- 重复率；
+- 提取出的岗位候选数；
+- 符合画像的候选数；
+- 按平台、地区、行业、岗位和查询词类别划分的产出；
+- Worker 耗时、浏览器调用次数和可获取的模型 Token 用量。
 
-### Verification
+### Verification 评估
 
-- candidates reranked and investigated;
-- unique employer identities resolved;
-- claims supported, contradicted, advertised-only, or unknown;
-- independent sources per candidate;
-- useful residuals generated;
-- investigation time per candidate.
+- 完成重排序和深入调查的候选数；
+- 已解析的唯一招聘主体身份数；
+- 有证据支持、被反驳、仅见于招聘宣传或仍未知的声明数；
+- 每个候选的独立来源数；
+- 产生的有效 Residual 数量；
+- 单个候选的调查耗时。
 
-### Real-world result
+### 现实结果
 
-- employers contacted;
-- valid replies;
-- interviews;
-- offers;
-- offers matching the profile;
-- accepted offer;
-- actual work and accommodation conditions;
-- actual hours, deductions, and wage received.
+- 联系的雇主数量；
+- 收到的有效回复数量；
+- 面试数量；
+- Offer 数量；
+- 符合求职者画像的 Offer 数量；
+- 接受的 Offer；
+- 实际工作和住宿条件；
+- 实际工时、扣款和收到的工资。
 
-### Baseline comparison
+### 基线对比
 
-If comparing with manual search, record a fixed manual-search time budget, platforms, queries, and resulting candidates before the Agent run. Compare the breadth and quality of the candidate set, the time required, and the number of opportunities that survive verification.
+如果要与人工搜索比较，应在 Agent 运行前记录固定的人工搜索时间预算、平台、查询词和得到的候选。比较候选集合的覆盖面与质量、所需时间，以及最终通过核验的机会数量。
 
-## 7. Final output
+## 7. 最终输出
 
-A ranked shortlist containing:
+一份排序后的岗位候选清单，包含：
 
-- role and worksite;
-- employer and recruiter identities;
-- compensation and calculation basis;
-- hours, shifts, and rest;
-- accommodation and meals;
-- deductions and required purchases;
-- source links and capture dates;
-- claim-level evidence and unresolved questions;
-- suggested next contact action.
+- 岗位和工作地点；
+- 用人单位与招聘方身份；
+- 薪酬及计算方式；
+- 工时、班次和休息安排；
+- 住宿和餐食；
+- 扣款及必须购买的物品；
+- 来源链接和采集日期；
+- 声明级证据及未解决问题；
+- 建议采取的下一步联系动作。
