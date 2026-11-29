@@ -1,107 +1,107 @@
-# Search Strategy and Feedback
+# 搜索策略与反馈机制
 
-## 1. Search space
+## 1. 搜索空间
 
-Direction controls a search space formed by several dimensions:
+Direction 控制的搜索空间由多个维度组成：
 
-- **Platform:** BOSS, Xiaohongshu, employer websites, public recruitment pages, local employment services, and other sources discovered during the run.
-- **Geography:** Beijing, Tianjin, and surrounding cities are natural starting regions. More distant cities remain candidates when compensation or the overall package justifies relocation.
-- **Industry:** hotels and resorts, winter tourism, ski resorts, scenic areas, catering, retail, logistics, warehousing, factories, events, and new sectors discovered during search.
-- **Role:** front desk, reception, service, cashier, guest guidance, ticketing, sales support, housekeeping, sorting, packing, and other accessible roles.
-- **Time and season:** winter-break work, short-term work, seasonal work, Spring Festival staffing, and other temporary hiring windows.
-- **Vocabulary:** terms from the initial query set plus phrases discovered in listings and first-hand reports.
+- **平台：** BOSS、小红书、用人单位网站、公开招聘页面、本地就业服务，以及运行过程中发现的其他来源。
+- **地域：** 北京、天津及周边城市是自然的起始区域。如果薪酬或整体工作条件足以覆盖异地成本，更远的城市也可以纳入候选。
+- **行业：** 酒店与度假村、冬季旅游、滑雪场、景区、餐饮、零售、物流、仓储、工厂、活动执行，以及搜索过程中发现的新行业。
+- **岗位：** 前台、接待、服务、收银、游客引导、票务、销售支持、客房清洁、分拣、打包及其他容易进入的岗位。
+- **时间与季节：** 寒假工、短期工、季节性工作、春节用工及其他临时招聘窗口。
+- **词汇：** 初始查询词集合，以及从招聘信息和一手经历中发现的新表达。
 
-The dimensions are combined into bounded search tasks. A task should be specific enough that its yield can be measured and compared with other tasks.
+这些维度组合成有明确边界的搜索任务。任务应足够具体，以便测量并比较不同搜索方向的产出。
 
-## 2. Initial task generation
+## 2. 初始任务生成
 
-The first Direction iteration creates a coverage matrix across platforms, regions, industries, and role/query families.
+Direction 的第一轮迭代会创建一个覆盖矩阵，组合平台、地区、行业和岗位/查询词类别。
 
-For example:
+例如：
 
-- BOSS × Beijing/Tianjin × hotel/front desk × 寒假工/短期工;
-- Xiaohongshu × ski-resort regions × seasonal service roles × 雪季工/包住;
-- employer websites × resort operators × accommodation-related terms;
-- public recruitment pages × surrounding cities × catering and retail roles.
+- BOSS × 北京/天津 × 酒店/前台 × 寒假工/短期工；
+- 小红书 × 滑雪场所在地区 × 季节性服务岗位 × 雪季工/包住；
+- 用人单位网站 × 度假村运营方 × 员工住宿相关词汇；
+- 公开招聘页面 × 周边城市 × 餐饮和零售岗位。
 
-The first matrix should create broad coverage. Later iterations should be driven by observed yield rather than expanding every combination equally.
+第一轮矩阵应尽量扩大覆盖面。后续迭代应根据实际观察到的产出调整资源，而不是平均扩展所有组合。
 
-## 3. Discovery task definition
+## 3. Discovery 任务定义
 
-Each task should include:
+每个任务应包含：
 
-- platform;
-- query or query family;
-- city/region or industry scope;
-- profile constraints;
-- maximum number of pages/items;
-- input/output token budget;
-- browser-call or time budget;
-- fields to extract;
-- existing source IDs or hashes to skip.
+- 平台；
+- 查询词或查询词类别；
+- 城市/地区或行业范围；
+- 求职者画像约束；
+- 最大页面数/条目数；
+- 输入/输出 Token 预算；
+- 浏览器调用次数或耗时预算；
+- 需要提取的字段；
+- 用于跳过重复内容的已有来源 ID 或哈希。
 
-A Discovery Worker processes the task and writes each source and opportunity record to SQLite as it goes. It returns IDs and aggregate counts, not a large concatenated text dump.
+Discovery Worker 处理任务时，应逐条将来源和岗位记录写入 SQLite。它返回 ID 和汇总数量，而不是拼接成一大段文本。
 
-## 4. Yield measurement
+## 4. 产出衡量
 
-Useful metrics include:
+有用的指标包括：
 
-- search results observed;
-- pages/posts captured;
-- unique source documents;
-- extracted opportunity candidates;
-- profile-fit candidates;
-- unique employer candidates;
-- candidates selected for Verification;
-- verified or corroborated candidates;
-- new cities, industries, roles, and query terms discovered;
-- elapsed time and approximate token/tool usage.
+- 观察到的搜索结果数量；
+- 采集的页面/帖子数量；
+- 唯一来源文档数量；
+- 提取出的岗位候选数量；
+- 符合求职者画像的候选数量；
+- 不重复的招聘主体候选数量；
+- 进入 Verification 的候选数量；
+- 得到核验或交叉印证的候选数量；
+- 新发现的城市、行业、岗位和查询词；
+- 耗时及大致 Token / 工具用量。
 
-The key metric is not the number of pages. It is the number of new, relevant candidates that survive Verification, measured against the effort spent in that search direction.
+关键指标不是页面数量，而是某个搜索方向在投入相应成本后，产生了多少新的、相关且通过 Verification 的候选。
 
-## 5. Direction updates
+## 5. Direction 更新策略
 
-After each batch of Discovery and Verification work, Direction chooses among five actions:
+每批 Discovery 和 Verification 工作结束后，Direction 从五种动作中选择：
 
-- **Expand:** allocate more tasks to a direction producing strong candidates.
-- **Deepen:** investigate candidates whose job conditions or employer identity remain unresolved.
-- **Reduce:** allocate less effort to directions producing repeated, stale, or irrelevant results.
-- **Explore:** test a new region, industry, role, platform, or vocabulary family.
-- **Redirect:** use a newly discovered employer, worksite, job term, or residual to open a different search branch.
+- **扩大（Expand）：** 对产出优质候选的方向增加任务。
+- **深入（Deepen）：** 调查岗位条件或招聘主体身份仍未明确的候选。
+- **缩减（Reduce）：** 减少对重复、过时或不相关结果较多的方向投入。
+- **探索（Explore）：** 测试新的地区、行业、岗位、平台或词汇类别。
+- **转向（Redirect）：** 利用新发现的招聘主体、工作地点、岗位词汇或 Residual 开辟新的搜索分支。
 
-The search vocabulary is learned from the data. A discovered term such as “雪季工” or “员工公寓” becomes a candidate query family; it is then tested across relevant platforms and regions.
+搜索词汇从数据中学习。例如，发现“雪季工”或“员工公寓”后，可以将其作为候选查询词类别，再在相关平台和地区中测试。
 
-## 6. Exploration and exploitation
+## 6. 探索与利用
 
-Direction balances two forms of search:
+Direction 在两种搜索方式之间平衡：
 
-- **Exploitation:** expand the directions that have already produced useful candidates.
-- **Exploration:** reserve tasks for regions, industries, platforms, and terms that have not been tested enough.
+- **利用（Exploitation）：** 扩大已经产生有效候选的搜索方向。
+- **探索（Exploration）：** 为尚未充分测试的地区、行业、平台和词汇保留任务预算。
 
-The allocation can initially be model-decided and recorded in each strategy iteration. A numerical bandit or scoring policy can be introduced after enough task outcomes exist to make it useful.
+初期可以由模型决定资源分配，并将决策记录在每轮策略迭代中。等积累足够多的任务结果后，再引入数值化的多臂老虎机（Bandit）或评分策略。
 
-## 7. Residual-driven search
+## 7. 由 Residual 驱动搜索
 
-Verification residuals become targeted follow-up tasks.
+Verification 产生的 Residual 会转化为定向跟进任务。
 
-Examples:
+例如：
 
-- accommodation is advertised but the actual location is unknown;
-- the legal employer differs from the recruiter name;
-- salary is stated but the calculation basis is missing;
-- one source reports a deduction that has not been corroborated;
-- an employer name or role term discovered during verification has not been searched on other platforms.
+- 招聘信息声称提供住宿，但实际地点未知；
+- 法定用人单位与招聘方名称不同；
+- 招聘信息给出了薪资，却没有说明计算方式；
+- 一个来源报告了某项扣款，但尚未得到其他来源印证；
+- Verification 中发现的招聘主体名称或岗位词汇，还没有在其他平台搜索过。
 
-A residual contains the subject ID, unresolved question, relevant source IDs, suggested query/action, and priority. Direction decides whether to send it to another Verification task or use it to create a new Discovery task.
+Residual 包含主体 ID、未解决问题、相关来源 ID、建议查询/动作以及优先级。Direction 决定将其交给另一个 Verification 任务，还是据此创建新的 Discovery 任务。
 
-## 8. Iteration record
+## 8. 迭代记录
 
-Each Direction iteration records:
+每轮 Direction 迭代都记录：
 
-- metrics and reports reviewed;
-- search directions expanded, reduced, or newly explored;
-- tasks created and their budgets;
-- residuals selected for follow-up;
-- expected outcome of the next batch.
+- 审阅过的指标和报告；
+- 扩大、缩减或新探索的搜索方向；
+- 创建的任务及其预算；
+- 选中跟进的 Residual；
+- 下一批任务的预期结果。
 
-This makes the search process inspectable: we can see not only what was found, but why the next round searched somewhere else.
+这样，搜索过程就是可检查的：我们不仅能看到发现了什么，还能知道为什么下一轮转向了其他地方。
