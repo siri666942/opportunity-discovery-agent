@@ -19,7 +19,7 @@ The first field experiment is a cross-city winter-break job search for a univers
 - full-time temporary work during winter break;
 - accommodation is a hard requirement;
 - no specialist skills assumed; communication and Mandarin are strengths;
-- any city may be considered;
+- beijing,tianjin or cites around these are all ok,distant chances with higher payment is considerable too;
 - safety, lawful employment, and transparent pay take priority over headline salary.
 
 ## Core architecture
