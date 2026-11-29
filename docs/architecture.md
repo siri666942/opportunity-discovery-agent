@@ -40,7 +40,9 @@ flowchart TB
 
     DB[(SQLite shared state)]
 
-    DW -->|source records and candidates| DB
+    SW1 -->|source records and candidates| DB
+    SW2 -->|source records and candidates| DB
+    SWN -->|source records and candidates| DB
     DB -->|candidate batches| VQ
     VW1 -->|evidence and reports| DB
     VW2 -->|evidence and reports| DB
@@ -49,6 +51,7 @@ flowchart TB
     DW1 -->|strategy report and next tasks| DB
     DW2 -->|strategy report and next tasks| DB
     DWN -->|strategy report and next tasks| DB
+    DB -->|new search tasks| SQ
 ~~~
 
 The drawing separates three kinds of work:
