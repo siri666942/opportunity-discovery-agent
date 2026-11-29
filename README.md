@@ -1,90 +1,59 @@
 # Opportunity Discovery Agent
 
-> A small, evidence-oriented multi-agent workflow for discovering and validating real-world opportunities.
+A multi-agent system for discovering, ranking, and verifying real-world job opportunities across platforms and cities.
 
-**Status:** design notes / first field experiment. This repository documents an implementation direction; it is not yet a production system.
+## Project objective
 
-## Why
+Use large-scale information discovery and cross-source verification to improve the opportunity set available to an ordinary job seeker.
 
-Many people do not lack willingness to work; they lack access to broad, current, and trustworthy information. Job listings are fragmented across recruiting platforms, social media, company pages, local employment services, and first-hand worker accounts. A job seeker with limited time, experience, or bargaining power may not know which industries and cities to search, or how to verify what a listing promises.
+The first experiment is a winter-break full-time job search. The system should search broadly, turn scattered posts and listings into structured candidates, investigate the strongest candidates, and continuously adjust where it searches next.
 
-This project tests whether a bounded multi-agent workflow can improve that information position through:
+## Current search profile
 
-1. broad discovery across platforms, cities, industries, and query formulations;
-2. independent verification of employers and opportunities using cross-source evidence;
-3. feedback-driven adjustment of the next search direction.
+- University student; no specialist skill requirement.
+- Winter-break full-time work.
+- Beijing, Tianjin, and surrounding cities are natural starting regions.
+- More distant cities are also candidates when compensation or the overall package makes relocation worthwhile.
+- Accommodation is required.
+- Mandarin and communication skills are strengths.
+- No fixed daily-income threshold: compare the complete package, including pay, hours, accommodation, meals, deductions, and travel cost.
 
-The first field experiment is a cross-city winter-break job search for a university student. The initial constraints are configurable, not hard-coded into the architecture:
+These are experiment inputs. The architecture accepts a different profile without changing the system.
 
-- full-time temporary work during winter break;
-- accommodation is a hard requirement;
-- no specialist skills assumed; communication and Mandarin are strengths;
-- beijing,tianjin or cites around these are all ok,distant chances with higher payment is considerable too;
-- safety, lawful employment, and transparent pay take priority over headline salary.
+## Architecture at a glance
 
-## Core architecture
+The system has three agent layers:
 
-The system has **three logical layers**. Each layer may have multiple bounded workers. SQLite is the shared persistence layer and the initial task queue.
+1. **Discovery** — searches platforms, browses results, extracts listings and first-hand reports, and writes structured records.
+2. **Verification** — reranks candidates, investigates employer identity and job conditions, cross-checks claims, and records evidence.
+3. **Direction** — reads aggregate yield and verification reports, then changes search terms, cities, industries, roles, platforms, and task budgets.
 
-- **Discovery:** search, browse, capture source material, and extract candidate opportunities.
-- **Verification:** investigate selected employers and opportunities using cross-source evidence; record what is verified, claimed, contradicted, or still unknown.
-- **Direction:** inspect aggregate results and unresolved questions, then create the next batch of search tasks (cities, industries, roles, platforms, and query variants).
+A thin runtime coordinates worker pools and task execution. SQLite stores tasks, sources, opportunities, entities, evidence, reports, and strategy iterations. Playwright MCP is a tool used by Discovery Workers; browsing and first-pass extraction happen in the same worker.
 
-Workers communicate through task records, source IDs, structured outputs, and short reports—not by copying entire conversation histories between agents.
+The main loop is:
 
-See [Architecture](docs/architecture.md), [Worker Protocol](docs/worker-protocol.md), and [Data Model](docs/data-model.md).
+**Direction → Discovery → SQLite → Verification → reports and residuals → Direction**
 
-## Initial scope
+See [System Architecture](docs/architecture.md) for the complete flow.
 
-### In scope
+## Repository layout
 
-- Publicly accessible job listings and public first-hand experiences.
-- Multi-platform, multi-city, multi-industry search.
-- Structured extraction of role, employer, location, pay, hours, accommodation, meals, contract type, fees, and source freshness.
-- Employer/opportunity deduplication and evidence-linked verification.
-- A small feedback loop that changes subsequent search tasks.
-- A final shortlist with source links, confidence, unresolved questions, and contact checklist.
+- [docs/](docs/) — human-readable system architecture, data relationships, search strategy, verification model, and experiment design.
+- [agent/](agent/) — implementation-facing contracts, SQLite schema, worker protocols, and prompts for Codex and runtime agents.
 
-### Out of scope for the first experiment
+## First end-to-end run
 
-- Building a public job marketplace or user-facing web application.
-- Automatic applications, messaging, calls, payments, or contract signing.
-- Circumventing platform access controls or collecting private data.
-- A generalized long-running autonomous agent platform.
-- Claiming legal conclusions from incomplete evidence.
+1. Create a run with a job-seeker profile.
+2. Direction generates bounded search tasks.
+3. Discovery Workers search and process a bounded number of pages per task.
+4. Every captured source and extracted opportunity is persisted immediately.
+5. Verification selects and reranks candidates, then investigates a bounded batch.
+6. Verification writes claim-level evidence and unresolved questions.
+7. Direction reads reports and residuals, then creates the next search iteration.
+8. Produce a shortlist with source links, actual job conditions, and remaining questions.
 
-## Suggested first-run deliverable
-
-A concise report containing:
-
-1. 5–10 candidate opportunities worth contacting;
-2. the legal employer / recruiter identity as far as it can be established;
-3. evidence for pay, accommodation, hours, and fees;
-4. risk signals and unresolved questions;
-5. original links and the date each source was checked;
-6. a practical contact script and a pre-departure checklist.
-
-A successful browser run is not the success criterion. The real outcome is a suitable offer, safe arrival, actual work, and wages received.
-
-## Repository map
-
-```text
-.
-├── README.md
-├── docs/
-│   ├── architecture.md
-│   ├── data-model.md
-│   ├── worker-protocol.md
-│   ├── discovery-and-feedback.md
-│   ├── verification-and-safety.md
-│   ├── experiment-plan.md
-│   └── open-questions.md
-└── prompts/
-    ├── discovery-worker.md
-    ├── verification-worker.md
-    └── direction-agent.md
-```
+The first scale target can be around 1,000 source pages across many tasks. That is a run-level target, not a single-agent context: each worker receives a small batch and returns IDs plus a compact report.
 
 ## Current status
 
-The architecture and contracts are intentionally more complete than the implementation. Exact platform adapters, final SQLite DDL, worker orchestration mechanics, concurrency limits, and scoring weights remain open until a small end-to-end run reveals the actual bottlenecks.
+The architecture is being defined before implementation. The first implementation should prove the complete loop with a small number of workers and then increase task volume and concurrency.
