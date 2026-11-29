@@ -18,7 +18,6 @@ The first field experiment is a cross-city winter-break job search for a univers
 
 - full-time temporary work during winter break;
 - accommodation is a hard requirement;
-- target income around RMB 100–200 per day;
 - no specialist skills assumed; communication and Mandarin are strengths;
 - any city may be considered;
 - safety, lawful employment, and transparent pay take priority over headline salary.
