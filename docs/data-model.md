@@ -1,232 +1,125 @@
-# Data Model (SQLite)
+# Conceptual Data Model
 
-## 1. Design goals
+## 1. Core objects
 
-SQLite should be the durable shared state for the experiment, not merely a final export target. It stores source provenance, candidate opportunities, employer entities, tasks, worker outputs, and verification evidence.
+The system distinguishes the material being searched, the job opportunity extracted from it, the organizations involved, and the evidence used to evaluate its claims.
 
-Principles:
+### Run
 
-- Preserve the original source text or a policy-compliant capture before relying on extracted fields.
-- Keep source documents, opportunity claims, and employer entities as separate concepts.
-- Never overwrite a previous observation silently; retain observation time and source version where practical.
-- Treat uncertain entity matches as candidate links, not automatic merges.
-- Keep the schema small enough to change after the first run.
+A complete search experiment for one job-seeker profile. A run contains multiple Direction iterations and all tasks, sources, candidates, and reports generated during that experiment.
 
-## 2. Suggested entities
+### Strategy iteration
 
-### `runs`
-One end-to-end search experiment, with profile snapshot, start/end time, and status.
+One cycle of the Direction layer. It records the search dimensions selected, task budgets, expected results, and the metrics/reports used to make the decision.
 
-### `tasks`
-Queue records for Discovery, Verification, and Direction work. A task has a type, input payload, status, priority, lease, attempt count, and parent task/iteration where relevant.
+### Task
 
-### `worker_runs`
-One execution attempt by one worker. Stores worker role, task ID, start/end, status, model/tool metadata (if available), token or cost estimate (if available), and a short report.
+A bounded unit of work assigned to a worker. Tasks belong to one of the three logical queues: Discovery, Verification, or Direction. A task stores its input, budget, state, lease, attempt count, and output references.
 
-### `source_documents`
-One captured public page/post/listing/review. Stores platform, canonical URL, platform-native ID if available, title, author display name only when needed, publication time, capture time, raw text, content hash, and retrieval notes. Avoid storing unnecessary personal data.
+### Worker run
 
-### `opportunities`
-A normalized job opportunity extracted from one or more source documents. Stores role, city/region, employer name as observed, salary text and normalized range if possible, pay basis, work period, hours, accommodation, meals, fees, recruitment contact reference, freshness, and extraction confidence.
+One execution attempt of a task. It records the worker identity, start/end time, status, model/tool usage where available, and the compact report produced by that attempt.
 
-### `entities`
-A candidate employer/recruiter/legal entity. It may initially be created from an observed name without asserting that it is a verified legal entity.
+### Source document
 
-### `entity_aliases`
-Observed names, abbreviations, branch names, recruiter labels, and other aliases associated with an entity. Each alias link should record its resolution status and supporting evidence. Similar names alone are insufficient to merge legal entities.
+A page, listing, social post, first-hand account, company page, or other retrieved material. It preserves where information came from, when it was published (if known), when it was captured, and the relevant content.
 
-### `evidence`
-A source-backed item supporting, contradicting, or leaving uncertain a specific claim. It should identify the subject, claim type, source document, excerpt/locator, observed time, and evidence interpretation.
+### Opportunity
 
-### `verification_reports`
-A bounded investigation result for one or more candidates/entities. Includes claim statuses, confidence rationale, unresolved questions, risk signals, and a concise report.
+A normalized job candidate extracted from one or more source documents. It contains the role, employer as observed, work location, pay description, work period, hours, accommodation, meals, fees, and other job conditions.
 
-### `strategy_iterations`
-One Direction decision cycle: input metrics, chosen search dimensions, budget allocation, rationale, and resulting task IDs.
+A source document and an opportunity are not the same object:
 
-## 3. Minimal conceptual schema
+- one post can describe multiple jobs;
+- one job can be reposted by multiple accounts or platforms;
+- several source documents can add different facts about the same opportunity.
 
-The following is a starting point, not a frozen migration. Field types and constraints should be adjusted after the first implementation pass.
+Therefore, the relationship between opportunities and source documents is many-to-many.
 
-```sql
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
+### Entity
 
-CREATE TABLE runs (
-  id              INTEGER PRIMARY KEY,
-  name            TEXT NOT NULL,
-  profile_json    TEXT NOT NULL,
-  status          TEXT NOT NULL DEFAULT 'active',
-  created_at      TEXT NOT NULL,
-  finished_at     TEXT
-);
+An organization or named party involved in an opportunity. Useful entity types include legal employer, recruiter, labor-dispatch provider, contractor, brand, and worksite operator.
 
-CREATE TABLE tasks (
-  id              INTEGER PRIMARY KEY,
-  run_id          INTEGER NOT NULL REFERENCES runs(id),
-  parent_task_id  INTEGER REFERENCES tasks(id),
-  layer           TEXT NOT NULL CHECK (layer IN ('discovery','verification','direction')),
-  task_type       TEXT NOT NULL,
-  status          TEXT NOT NULL DEFAULT 'queued',
-  priority        INTEGER NOT NULL DEFAULT 0,
-  input_json      TEXT NOT NULL,
-  output_json     TEXT,
-  attempt_count   INTEGER NOT NULL DEFAULT 0,
-  max_attempts    INTEGER NOT NULL DEFAULT 2,
-  lease_owner     TEXT,
-  lease_until     TEXT,
-  created_at      TEXT NOT NULL,
-  started_at      TEXT,
-  finished_at     TEXT,
-  error_summary   TEXT
-);
-CREATE INDEX idx_tasks_claim ON tasks(status, priority DESC, id);
+### Alias
 
-CREATE TABLE worker_runs (
-  id              INTEGER PRIMARY KEY,
-  task_id          INTEGER NOT NULL REFERENCES tasks(id),
-  worker_id        TEXT NOT NULL,
-  status           TEXT NOT NULL,
-  model_name       TEXT,
-  started_at       TEXT NOT NULL,
-  finished_at      TEXT,
-  input_tokens     INTEGER,
-  output_tokens    INTEGER,
-  report_json      TEXT,
-  error_summary    TEXT
-);
+A name as it appears in a source. Keep the observed name even after a possible canonical entity has been identified. An alias can remain unresolved until Verification has enough evidence to link it.
 
-CREATE TABLE source_documents (
-  id               INTEGER PRIMARY KEY,
-  run_id           INTEGER NOT NULL REFERENCES runs(id),
-  platform         TEXT NOT NULL,
-  platform_item_id TEXT,
-  canonical_url    TEXT NOT NULL,
-  title            TEXT,
-  published_at     TEXT,
-  captured_at      TEXT NOT NULL,
-  author_label     TEXT,
-  raw_text         TEXT,
-  content_hash     TEXT,
-  capture_method   TEXT,
-  retrieval_status TEXT NOT NULL DEFAULT 'captured',
-  UNIQUE(platform, platform_item_id)
-);
-CREATE INDEX idx_sources_platform_time ON source_documents(platform, published_at);
-CREATE INDEX idx_sources_hash ON source_documents(content_hash);
+### Claim
 
-CREATE TABLE entities (
-  id                        INTEGER PRIMARY KEY,
-  run_id                    INTEGER NOT NULL REFERENCES runs(id),
-  entity_type               TEXT NOT NULL DEFAULT 'employer',
-  canonical_name            TEXT NOT NULL,
-  legal_name                TEXT,
-  unified_social_credit_code TEXT,
-  identity_status           TEXT NOT NULL DEFAULT 'unresolved',
-  created_at                TEXT NOT NULL
-);
+A specific assertion about an opportunity or entity, such as “salary is 180 RMB/day”, “staff accommodation is provided”, or “the employing company is X”. Different values for the same claim type remain separate claims until reconciled.
 
-CREATE TABLE entity_aliases (
-  id                 INTEGER PRIMARY KEY,
-  entity_id          INTEGER NOT NULL REFERENCES entities(id),
-  observed_name      TEXT NOT NULL,
-  source_document_id INTEGER REFERENCES source_documents(id),
-  resolution_status  TEXT NOT NULL DEFAULT 'candidate',
-  rationale          TEXT
-);
+### Evidence
 
-CREATE TABLE opportunities (
-  id                    INTEGER PRIMARY KEY,
-  run_id                INTEGER NOT NULL REFERENCES runs(id),
-  entity_id             INTEGER REFERENCES entities(id),
-  source_document_id    INTEGER NOT NULL REFERENCES source_documents(id),
-  role_title            TEXT,
-  city                  TEXT,
-  location_text         TEXT,
-  salary_text           TEXT,
-  salary_min            REAL,
-  salary_max            REAL,
-  pay_basis             TEXT,
-  work_hours_text       TEXT,
-  accommodation_status  TEXT,
-  accommodation_text    TEXT,
-  meals_text            TEXT,
-  fee_text              TEXT,
-  work_period_text      TEXT,
-  recruitment_status    TEXT NOT NULL DEFAULT 'unknown',
-  extraction_confidence TEXT,
-  created_at            TEXT NOT NULL
-);
-CREATE INDEX idx_opportunities_city_role ON opportunities(city, role_title);
-CREATE INDEX idx_opportunities_entity ON opportunities(entity_id);
+A source-backed observation that supports, contradicts, or contextualizes a claim. Evidence links a claim to a source document and an excerpt or locator.
 
-CREATE TABLE evidence (
-  id                  INTEGER PRIMARY KEY,
-  run_id              INTEGER NOT NULL REFERENCES runs(id),
-  subject_type        TEXT NOT NULL,
-  subject_id          INTEGER NOT NULL,
-  claim_type          TEXT NOT NULL,
-  stance              TEXT NOT NULL CHECK (stance IN ('supports','contradicts','context','unknown')),
-  source_document_id  INTEGER REFERENCES source_documents(id),
-  excerpt             TEXT,
-  locator             TEXT,
-  observed_at         TEXT NOT NULL,
-  source_independence TEXT,
-  notes               TEXT
-);
-CREATE INDEX idx_evidence_subject ON evidence(subject_type, subject_id, claim_type);
+### Report
 
-CREATE TABLE verification_reports (
-  id             INTEGER PRIMARY KEY,
-  run_id         INTEGER NOT NULL REFERENCES runs(id),
-  task_id        INTEGER REFERENCES tasks(id),
-  subject_type   TEXT NOT NULL,
-  subject_id     INTEGER NOT NULL,
-  report_json    TEXT NOT NULL,
-  residual_json TEXT,
-  created_at     TEXT NOT NULL
-);
+A compact output from a worker task. Discovery reports yield and candidate IDs; Verification reports claim-level findings and residuals; Direction reports the next search allocation.
 
-CREATE TABLE strategy_iterations (
-  id                  INTEGER PRIMARY KEY,
-  run_id              INTEGER NOT NULL REFERENCES runs(id),
-  iteration_no        INTEGER NOT NULL,
-  input_metrics_json  TEXT NOT NULL,
-  decision_json       TEXT NOT NULL,
-  rationale           TEXT,
-  created_at          TEXT NOT NULL,
-  UNIQUE(run_id, iteration_no)
-);
-```
+### Residual
 
-## 4. Important modeling notes
+An unresolved question that can drive another search or verification task. It links the subject, evidence gap, suggested next action, and priority.
 
-### Raw documents vs opportunities
+## 2. Main relationships
 
-A single post may mention multiple jobs; multiple posts may refer to the same job. The first version may create one opportunity per clear listing mention and deduplicate later. Do not assume a one-to-one relationship forever. If this becomes material, introduce a join table such as `opportunity_sources`.
+~~~mermaid
+erDiagram
+    RUN ||--o{ STRATEGY_ITERATION : contains
+    RUN ||--o{ TASK : contains
+    STRATEGY_ITERATION ||--o{ TASK : creates
+    TASK ||--o{ WORKER_RUN : attempts
+    TASK ||--o{ REPORT : produces
+    RUN ||--o{ SOURCE_DOCUMENT : captures
+    RUN ||--o{ OPPORTUNITY : discovers
+    OPPORTUNITY }o--o{ SOURCE_DOCUMENT : supported_by
+    ENTITY ||--o{ ENTITY_ALIAS : has
+    OPPORTUNITY }o--o| ENTITY : employer
+    OPPORTUNITY ||--o{ CLAIM : has
+    ENTITY ||--o{ CLAIM : has
+    CLAIM ||--o{ EVIDENCE : supported_by
+    SOURCE_DOCUMENT ||--o{ EVIDENCE : provides
+    REPORT ||--o{ RESIDUAL : identifies
+~~~
 
-### Entity identity
+## 3. Deduplication and entity resolution
 
-Keep `observed_name` exactly as captured. A company name, store brand, franchise branch, labor agency, and legal employer may be different entities. Store links and roles explicitly rather than collapsing them into one string.
+Deduplication happens at two different levels.
 
-### Claims and evidence
+**Exact deduplication during Discovery**
 
-A claim such as “free accommodation” should be evaluated separately from “employer is a registered company.” A report should never use one overall “verified” flag to imply every dimension is verified.
+- platform + platform-native post/listing ID;
+- canonical URL;
+- content hash for identical captured content;
+- normalized exact employer name within the current run.
 
-### Queue safety
+This is cheap and deterministic. It prevents the same result from consuming worker budget repeatedly.
 
-For concurrent workers, task claiming should use a short transaction (for example `BEGIN IMMEDIATE`) that selects and updates one eligible task atomically. Use leases and expiry recovery. Keep write transactions short; do not hold a SQLite transaction open while a model or browser call runs.
+**Fuzzy matching during Verification**
 
-### Large artifacts
+Different spellings, abbreviations, subsidiaries, brands, agencies, and legal company names are not merged just because they look similar. Candidate matching is performed when an opportunity reaches Verification. The model compares names and supporting attributes, then records a link with its rationale or leaves the relationship unresolved.
 
-Store compact text and structured fields in SQLite. If full HTML, screenshots, or attachments are large, save them in a run-scoped artifact directory and store relative path, hash, and capture metadata in the database. Confirm platform terms before retaining page snapshots or comments.
+This keeps early Discovery fast and reserves expensive identity reasoning for candidates worth investigating.
 
-## 5. Intentionally undecided
+## 4. Claim-level evidence
 
-- Whether `opportunities` should be split into `job_postings` and normalized `opportunities`.
-- Whether evidence should reference individual claims through a dedicated `claims` table.
-- How to represent multiple shifts, pay components, and accommodation conditions.
-- Whether to store raw comments or only selected relevant excerpts.
-- Whether to add FTS5 for local search over captured text.
-- Exact identity-resolution status vocabulary and merge/unmerge workflow.
-- Whether one run can reuse entities from previous runs or should start with run-scoped entities.
+Verification should not attach one global “verified” flag to an entire employer or job. Each material field is evaluated independently.
+
+For example, one opportunity may have:
+
+- employer identity: supported;
+- vacancy still open: unknown;
+- daily pay: advertised, not independently corroborated;
+- accommodation: contradicted by a recent first-hand account;
+- work hours: unknown.
+
+A report summarizes these claims, but the database keeps the individual evidence links so that later workers can revisit or update one claim without losing the others.
+
+## 5. What each layer reads and writes
+
+| Layer | Reads | Writes |
+|---|---|---|
+| Discovery | profile snapshot, assigned search task, existing source IDs/hashes | source documents, opportunity candidates, source links, Discovery report |
+| Verification | candidate IDs, linked sources, selected entity candidates, verification task | entity links, claims, evidence, Verification report, residuals |
+| Direction | profile, iteration metrics, Discovery reports, Verification reports, residuals | next strategy iteration and new tasks |
+
+The exact SQLite schema and task/report payloads are maintained in the implementation-facing [agent data model](../agent/data-model.md).
