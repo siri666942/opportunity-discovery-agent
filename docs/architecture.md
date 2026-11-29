@@ -6,13 +6,16 @@ The system is a three-layer hierarchical multi-agent workflow. Each layer has it
 
 ~~~mermaid
 flowchart TB
-    U[Job-seeker profile] --> D
+    U[Job-seeker profile] --> DQ
 
     subgraph L3[Direction layer]
-      D[Direction Agent / Planner]
-      DQ[(Direction tasks)]
-      DW[Direction worker]
-      D --> DQ --> DW
+      DQ[(Direction task queue)]
+      DW1[Direction Worker 1]
+      DW2[Direction Worker 2]
+      DWN[Direction Worker N]
+      DQ --> DW1
+      DQ --> DW2
+      DQ --> DWN
     end
 
     subgraph L1[Discovery layer]
@@ -42,9 +45,10 @@ flowchart TB
     VW1 -->|evidence and reports| DB
     VW2 -->|evidence and reports| DB
     VWN -->|evidence and reports| DB
-    DB -->|metrics, reports, residuals| D
-    DW -->|search yield report| DB
-    D -->|next search plan| SQ
+    DB -->|metrics, reports, residuals| DQ
+    DW1 -->|strategy report and next tasks| DB
+    DW2 -->|strategy report and next tasks| DB
+    DWN -->|strategy report and next tasks| DB
 ~~~
 
 The drawing separates three kinds of work:
@@ -142,12 +146,13 @@ The runtime coordinator is deliberately simple:
 
 1. find an eligible queued task;
 2. claim it atomically and assign a lease;
-3. start a worker with the task payload;
-4. let the worker persist records and report its result;
-5. mark the task complete, failed, or retryable;
-6. start another task when a worker slot is available.
+3. lease the required browser session when the task needs Playwright;
+4. start a worker with the task payload;
+5. let the worker persist records and report its result;
+6. mark the task complete, failed, or retryable;
+7. release the browser session and start another task when a worker slot is available.
 
-A worker lease allows a task to be recovered if a process exits unexpectedly. Model and browser calls happen outside database transactions; transactions are kept short.
+A worker lease allows a task to be recovered if a process exits unexpectedly. Model and browser calls happen outside database transactions; transactions are kept short. SQLite has one active writer at a time, so worker writes should be small, transactional, and retryable. A dedicated serialized writer can be added if measured write contention warrants it.
 
 The first implementation can use a single Python runtime with bounded async workers. The worker runtime can be changed later without changing the task and report contracts.
 
@@ -221,7 +226,7 @@ In the first version:
 - SQLite is where extracted records are persisted;
 - the worker report contains IDs and aggregate results.
 
-There is no separate browser agent and no separate extraction agent in the initial design.
+There is no separate browser agent and no separate extraction agent in the initial design. Each active Discovery Worker uses an assigned Playwright browser context/session. The coordinator owns session allocation and prevents two workers from accidentally sharing one mutable browser context. If multiple logged-in sessions are available, they can be leased to parallel workers as a runtime resource.
 
 If browser navigation later becomes stable and repetitive, browser execution can be moved into deterministic Playwright code while keeping the same Discovery task and output contract. That is an implementation substitution, not a change to the three-layer architecture.
 
