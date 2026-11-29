@@ -1,148 +1,243 @@
-# Architecture
+# System Architecture
 
-## 1. Overview
+## 1. System shape
 
-The design is a **three-layer hierarchical multi-agent search process** backed by one SQLite database.
+The system is a three-layer hierarchical multi-agent workflow. Each layer has its own logical task queue and a pool of workers. All queues and shared results live in one SQLite database.
 
-```mermaid
+~~~mermaid
 flowchart TB
-    D[Direction layer\nstrategy / query planning]
-    V[Verification layer\nemployer and opportunity checks]
-    S[Discovery layer\nplatform search / browsing / extraction]
-    DB[(SQLite\nsource records · opportunities · entities · tasks · reports)]
+    U[Job-seeker profile] --> D
 
-    D -->|bounded search tasks| S
-    S -->|source IDs + extraction summaries| DB
-    S -->|candidate IDs + batch report| V
-    V -->|verification tasks / unresolved claims| DB
-    V -->|verification report + residuals| D
-    DB <--> S
-    DB <--> V
-    DB <--> D
-```
+    subgraph L3[Direction layer]
+      D[Direction Agent / Planner]
+      DQ[(Direction tasks)]
+      DW[Direction worker]
+      D --> DQ --> DW
+    end
 
-The arrows describe logical work flow, not necessarily direct agent-to-agent messages. SQLite is the durable hand-off point. An agent should usually pass IDs and concise reports rather than raw page contents or its full conversation history.
+    subgraph L1[Discovery layer]
+      SQ[(Discovery task queue)]
+      SW1[Discovery Worker 1]
+      SW2[Discovery Worker 2]
+      SWN[Discovery Worker N]
+      SQ --> SW1
+      SQ --> SW2
+      SQ --> SWN
+    end
 
-## 2. Layer responsibilities
+    subgraph L2[Verification layer]
+      VQ[(Verification task queue)]
+      VW1[Verification Worker 1]
+      VW2[Verification Worker 2]
+      VWN[Verification Worker N]
+      VQ --> VW1
+      VQ --> VW2
+      VQ --> VWN
+    end
+
+    DB[(SQLite shared state)]
+
+    DW -->|source records and candidates| DB
+    DB -->|candidate batches| VQ
+    VW1 -->|evidence and reports| DB
+    VW2 -->|evidence and reports| DB
+    VWN -->|evidence and reports| DB
+    DB -->|metrics, reports, residuals| D
+    DW -->|search yield report| DB
+    D -->|next search plan| SQ
+~~~
+
+The drawing separates three kinds of work:
+
+- **Planning:** decide where and what to search.
+- **Discovery:** find and extract candidate information.
+- **Verification:** decide which candidates deserve deeper attention and test their claims against other sources.
+
+The runtime is a thin execution coordinator. It claims tasks, starts workers, enforces concurrency and budgets, records outcomes, and retries failed tasks. It does not decide search strategy; that is the Direction layer's job.
+
+## 2. The three layers
 
 ### L1 — Discovery
 
-**Objective:** maximize the discovery of relevant, potentially suitable opportunities across a broad search space.
+Discovery turns search instructions into source records and candidate opportunities.
 
-Responsibilities:
+A Discovery Worker receives a bounded task containing a platform, query set, geographic or industry scope, profile snapshot, and processing budget. It then:
 
-- Execute search tasks over approved platforms and public sources.
-- Use browser automation to search, navigate, inspect, and capture pages.
-- Extract a first-pass structured representation of each relevant listing or experience.
-- Store the raw/normalized source record and its provenance.
-- Create or update candidate opportunity records.
-- Report counts, candidate IDs, coverage, errors, and promising query expansions.
+1. searches the assigned platform;
+2. opens relevant results;
+3. reads the page or post;
+4. extracts job and employer fields;
+5. stores the source and extracted candidate in SQLite;
+6. returns source IDs, opportunity IDs, counts, and newly discovered search vocabulary.
 
-A Discovery Worker may use Playwright MCP and perform extraction in the same model context. This is the preferred first implementation because the current operating mode is MCP-driven and page understanding may require adaptive interaction. **Do not introduce a separate extraction agent merely for architectural symmetry.**
+**Playwright MCP and extraction belong to the same Discovery Worker in the first implementation.** Playwright is the worker's browser tool, not another agent. The same context that navigates a result reads it and extracts its fields. This avoids passing page content through an unnecessary second agent.
 
-If repeated browser actions become stable and tool/context overhead is measurable, the collection step may later move into deterministic Playwright code, while model-based extraction remains a separate step. MCP and code-driven Playwright can coexist by platform or task type.
+The worker writes each processed item to SQLite as it goes. It does not accumulate hundreds of pages in its prompt and then pass the whole collection upward.
 
-Discovery does not need to resolve every employer alias. It should preserve the employer name exactly as presented and attach the source. Exact deduplication is fine; ambiguous identity resolution belongs in Verification.
+Discovery performs inexpensive normalization and exact deduplication. It preserves employer names as observed. Fuzzy employer matching is deferred until a candidate is important enough to enter Verification.
 
 ### L2 — Verification
 
-**Objective:** reduce uncertainty about selected employers and opportunities using independent, attributable evidence.
+Verification turns candidate records into evidence-backed assessments.
 
-Responsibilities:
+It has two internal stages:
 
-- Receive bounded batches of candidate opportunity/entity IDs.
-- Search for independent corroboration or contradiction.
-- Resolve employer identity only when evidence is sufficient.
-- Check distinct claims separately: employer identity, job existence, pay, pay calculation, work hours, accommodation, meals, fees/deposits, contract, insurance/social security where relevant, and recruitment channel.
-- Record evidence, confidence, contradictions, unknowns, and next actions.
-- Return a concise report plus unresolved questions (“residuals”) to Direction.
+**A. Candidate triage / rerank**
 
-A Verification Worker should normally investigate a small number of employers per task (initial working range: 1–3), not an unbounded list. The actual batch size should be tuned from context consumption and investigation quality.
+A higher-capability model reviews compact candidate summaries and ranks them using:
+
+- match to the current job-seeker profile;
+- completeness of pay, hours, location, and accommodation information;
+- freshness and specificity of the listing;
+- whether the candidate adds a new employer, role, city, or source;
+- uncertainty or contradictions that make further investigation valuable.
+
+Only candidates with sufficient relevance or information value enter deeper verification. This is also where ambiguous employer names can be compared and tentatively linked.
+
+**B. Cross-source investigation**
+
+Verification Workers receive small batches of selected opportunity and entity IDs. They search for independent material about the employer and the specific job, compare claims across sources, and store evidence at claim level.
+
+Typical claim groups include employer identity, current vacancy, actual role, worksite, compensation, hours, accommodation, meals, deductions, contract, and recruitment channel.
+
+The output is not a single unexplained score. It is a structured report showing which claims are supported, only advertised, contradicted, or still unknown, with evidence references and unresolved questions.
 
 ### L3 — Direction
 
-**Objective:** allocate the next search effort where it is most likely to produce additional qualified opportunities while preserving exploration of unknown areas.
+Direction controls the search process.
 
-Responsibilities:
+It receives:
 
-- Maintain the job-seeker profile and hard constraints.
-- Generate and revise search dimensions: city, industry, role, platform, seasonality, employer type, and query wording.
-- Allocate task budgets to Discovery Workers.
-- Read aggregate reports and unresolved questions rather than raw material by default.
-- Identify high-yield, low-yield, under-explored, and high-risk directions.
-- Turn verification residuals into targeted follow-up searches.
-- Stop or redirect search when marginal yield falls or enough qualified opportunities exist.
+- Discovery yield reports;
+- aggregate counts and rankings from SQLite;
+- Verification reports;
+- unresolved questions and evidence gaps;
+- the current job-seeker profile;
+- the previous search plan and its outcomes.
 
-Direction is not a static prompt expander. It should learn the vocabulary and structure of the opportunity space from what Discovery finds. For example, a discovered term such as “雪季工” or “员工公寓” can become a new query family.
+It decides:
 
-## 3. Worker topology and queues
+- which cities and regions to search;
+- which industries and roles to expand or reduce;
+- which platforms and query families to use;
+- which newly discovered terms should become queries;
+- which unresolved questions deserve targeted follow-up;
+- how many tasks and how much budget to allocate to each direction.
 
-Each layer may have multiple workers. The first version does not need a separate message broker: SQLite can store task state and act as a lightweight queue.
+Direction does not read all raw posts by default. It reasons over reports, aggregates, IDs, and short evidence excerpts, then fetches individual records only when a decision requires them.
 
-Logical task types:
+## 3. Queues, workers, and runtime
 
-- `discover`: execute one bounded search plan;
-- `verify`: investigate one bounded set of candidates;
-- `plan`: produce the next search allocation from aggregate state and reports.
+There are three logical queues:
 
-Workers claim tasks, execute them, persist outputs, and mark tasks complete or failed. A worker report is a durable record linked to the task and the IDs it processed.
+| Queue | Task examples | Worker output |
+|---|---|---|
+| Discovery | platform + query + region + page budget | source IDs, opportunity IDs, yield report |
+| Verification | candidate IDs + investigation checklist | rerank, entity links, claim evidence, residuals |
+| Direction | latest metrics + reports + residuals | next iteration plan and new tasks |
 
-The task queue should support:
+They can be implemented as one SQLite tasks table with a layer/type field. The queues are logical partitions, not three separate infrastructure products.
 
-- atomic claiming so two workers do not process the same task accidentally;
-- lease expiry so a crashed worker does not hold a task forever;
-- bounded retries and explicit terminal failure;
-- attempt count and error summary;
-- idempotent writes where practical;
-- cancellation or superseding of stale tasks.
+The runtime coordinator is deliberately simple:
 
-Exact scheduling and process orchestration are intentionally left open. A single Python process with multiple async workers may be sufficient for the first run; separate processes can be introduced if browser sessions or model calls require isolation.
+1. find an eligible queued task;
+2. claim it atomically and assign a lease;
+3. start a worker with the task payload;
+4. let the worker persist records and report its result;
+5. mark the task complete, failed, or retryable;
+6. start another task when a worker slot is available.
 
-## 4. Shared persistence
+A worker lease allows a task to be recovered if a process exits unexpectedly. Model and browser calls happen outside database transactions; transactions are kept short.
 
-SQLite is the initial source of truth for:
+The first implementation can use a single Python runtime with bounded async workers. The worker runtime can be changed later without changing the task and report contracts.
 
-- task queue and worker runs;
-- raw source records and retrieval metadata;
-- extracted opportunities;
-- employer entities and aliases;
-- claim-level evidence;
-- verification reports and residuals;
-- search iterations and strategy decisions.
+## 4. Worker granularity and context control
 
-Large page snapshots, screenshots, or attachments may be stored as files with a path and hash in SQLite rather than as large database blobs. Whether full page snapshots are retained depends on platform terms, storage cost, and whether the material is needed for reproducibility.
+The run may process around 1,000 pages, but no worker should receive all 1,000 pages.
 
-## 5. Context and information boundaries
+Initial working batch sizes:
 
-- Discovery Worker: sees its assigned query/task and the pages it is currently processing. It writes source records and concise structured outputs.
-- Verification Worker: sees a bounded candidate packet and can retrieve linked evidence. It does not inherit Discovery conversation history.
-- Direction Agent: sees profile, aggregate metrics, worker reports, high-level candidate summaries, and residuals. It retrieves raw evidence only when a decision requires it.
+- Discovery: around 20–30 posts or listings per task.
+- Verification: around 1–3 employer entities or a small candidate batch per task.
+- Direction: one planning task per iteration, based on aggregates and reports.
 
-The upper layer should receive **reports and references**, not a concatenation of all lower-layer transcripts.
+These are starting values. The actual limit should consider both item count and token volume. Each task should carry explicit limits such as maximum items, input tokens, output tokens, browser calls, and elapsed time.
 
-## 6. Feedback loop
+For example, 1,000 pages at 20–30 pages per Discovery task becomes roughly 34–50 independent tasks. The queue distributes them across the available worker pool. Each worker persists records incrementally and returns compact references rather than raw page dumps.
 
-The control loop is:
+## 5. Shared state and information flow
 
-1. Direction proposes search tasks.
-2. Discovery returns source and opportunity yield.
-3. Verification returns corroboration, contradictions, risk, and unknowns.
-4. Direction updates priorities and creates the next task batch.
+SQLite is the shared source of truth. The database stores:
 
-The “backpropagation” analogy is useful informally, but this is not literal gradient descent: search directions are mostly discrete choices and there is no differentiable objective. It is closer to iterative black-box optimization or a bandit-style allocation problem.
+- run profiles and strategy iterations;
+- tasks and worker attempts;
+- source documents;
+- normalized opportunity records;
+- employer/recruiter entities and observed aliases;
+- claims and supporting or contradicting evidence;
+- worker reports;
+- residuals generated by Verification.
 
-Direction should balance:
+The key information path is:
 
-- **exploitation:** more searches in directions already producing qualified opportunities;
-- **exploration:** reserve budget for new industries, regions, query terms, and sources so early noise does not prematurely narrow the search.
+1. Discovery writes a source document.
+2. Discovery extracts one or more opportunity candidates from that source.
+3. The candidate is linked to its source by ID.
+4. Verification selects candidates and gathers additional source documents.
+5. Verification creates claim records and links evidence to those claims.
+6. Verification writes a report and any residuals.
+7. Direction reads aggregate metrics and reports to plan the next iteration.
 
-## 7. Initial architecture decisions
+Raw documents remain in the database or artifact store. Agents pass IDs and compact summaries between tasks.
 
-| Decision | Initial choice | Why | Revisit when |
-|---|---|---|---|
-| Logical layers | Discovery / Verification / Direction | Matches the task and feedback loop | A real run shows a responsibility is overloaded |
-| Persistence | SQLite | Simple, inspectable, sufficient for a one-off experiment | Concurrent writes or scale become a measured bottleneck |
-| Queue | SQLite task table | Avoid a separate broker for the first run | Multiple machines or high-throughput scheduling are required |
-| Browser + extraction | Same Discovery Worker when using MCP | Avoid needless agent boundary and hand-off | Stable collection code or context overhead justifies separation |
-| Entity resolution | Mostly Verification | Avoid premature or unsupported merges | Candidate volume makes pre-clustering necessary |
-| Worker communication | IDs + structured reports | Controls context growth and preserves provenance | A richer artifact protocol is needed |
+## 6. Feedback loop and residuals
+
+The feedback loop is the defining behavior of the system:
+
+1. Direction proposes a search space and allocates tasks.
+2. Discovery measures what each direction produces.
+3. Verification measures which candidates survive reranking and which claims can be corroborated.
+4. Verification turns unresolved questions into residuals.
+5. Direction uses yield and residuals to alter the next search plan.
+
+A residual is a small, actionable evidence-gap document, not a copy of the source material. It contains a subject ID, unresolved question, why it matters, suggested query or investigation, and priority.
+
+Examples:
+
+- An advert says accommodation is provided, but its location and room arrangement are unknown.
+- Two employer names may refer to the same operator, but the relationship has not been established.
+- A listing gives a daily amount but does not explain the pay calculation or deductions.
+- A first-hand post mentions a recruitment fee, but the employer identity is still unclear.
+
+This is the project's practical form of “backpropagation”: lower layers return measured yield and unresolved evidence gaps; the Direction layer changes the next search tasks.
+
+## 7. Browser and model boundary
+
+In the first version:
+
+- the Discovery Worker is the agent;
+- Playwright MCP is its browser tool;
+- extraction is performed by that same worker after each page is opened;
+- SQLite is where extracted records are persisted;
+- the worker report contains IDs and aggregate results.
+
+There is no separate browser agent and no separate extraction agent in the initial design.
+
+If browser navigation later becomes stable and repetitive, browser execution can be moved into deterministic Playwright code while keeping the same Discovery task and output contract. That is an implementation substitution, not a change to the three-layer architecture.
+
+## 8. Current architecture decisions
+
+| Concern | Decision |
+|---|---|
+| Agent layers | Discovery, Verification, Direction |
+| Worker topology | Multiple bounded workers per layer |
+| Task queues | Three logical queues represented in SQLite |
+| Runtime | Thin coordinator for claiming, dispatch, leases, and retries |
+| Browser | Playwright MCP used directly by Discovery Workers |
+| Extraction | Same Discovery Worker as browser navigation |
+| Exact deduplication | Discovery + SQLite |
+| Fuzzy entity resolution | Verification, after candidate triage |
+| Candidate reranking | First stage inside Verification |
+| Shared context | IDs, structured outputs, reports, and residual documents |
+| Feedback | Verification and Discovery reports update Direction's next plan |
+| Initial storage | One SQLite database in WAL mode |
